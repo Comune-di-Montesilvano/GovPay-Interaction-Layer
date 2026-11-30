@@ -101,7 +101,7 @@ services:
   # login backoffice, solo con E2E_ZAP=1 (e2e/run.sh). Report in e2e/zap-report, report-only.
   # -silent: nessuna richiesta di ZAP verso internet (aggiornamenti, call home).
   zap:
-    image: ghcr.io/zaproxy/zaproxy:2.17.0@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af
+    image: ghcr.io/zaproxy/zaproxy:2.17.1@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
     profiles: ["zap"]
     security_opt:
       - no-new-privileges:true
