@@ -520,7 +520,7 @@ jobs:
           sbom-path: sbom-${{ matrix.image_suffix }}.cdx.json
           push-to-registry: true
 
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       # Firma keyless del digest (non del tag, che e' mobile): verificabile al deploy con la
       # sola immagine cosign, senza gh ne' token (scripts/verify-images.sh <tag>).
@@ -569,7 +569,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload Trivy results · ${{ matrix.app }}
-        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
         if: always()
         with:
           sarif_file: trivy-${{ matrix.image_suffix }}.sarif
@@ -766,7 +766,7 @@ jobs:
           sbom-path: sbom-${{ matrix.image }}.cdx.json
           push-to-registry: true
 
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       # Firma keyless del digest (non del tag, che e' mobile): verificabile al deploy con la
       # sola immagine cosign, senza gh ne' token (scripts/verify-images.sh <tag>).
@@ -815,7 +815,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload Trivy results · ${{ matrix.image }}
-        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
         if: always()
         with:
           sarif_file: trivy-${{ matrix.image }}.sarif
