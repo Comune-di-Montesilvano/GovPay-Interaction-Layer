@@ -25,7 +25,7 @@ services:
     container_name: gil-e2e-db
 
   fake-govpay:
-    image: php:8.5-cli-trixie@sha256:f324fcb4dc009ac0470a7d614cd122499dcee3ca47a9bab620fc14c0eb759ba2
+    image: php:8.6-cli-trixie@sha256:9bc69093cdff73d2dcf12bc34f4c308b8496a27dc3e6a4d0c332877289c6bf13
     command: ["php", "-S", "0.0.0.0:8080", "/fakes/router.php"]
     working_dir: /fakes
     user: "33:33"
@@ -46,7 +46,7 @@ services:
       - govpay-network
 
   oidc:
-    image: php:8.5-cli-trixie@sha256:f324fcb4dc009ac0470a7d614cd122499dcee3ca47a9bab620fc14c0eb759ba2
+    image: php:8.6-cli-trixie@sha256:9bc69093cdff73d2dcf12bc34f4c308b8496a27dc3e6a4d0c332877289c6bf13
     command: ["php", "-S", "0.0.0.0:8080", "/oidc/router.php"]
     working_dir: /oidc
     user: "33:33"
@@ -81,7 +81,7 @@ services:
       - govpay-network
 
   playwright:
-    image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+    image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
     profiles: ["runner"]
     working_dir: /e2e
     command: ["sh", "-c", "npm ci --no-audit --no-fund && npx playwright test"]
