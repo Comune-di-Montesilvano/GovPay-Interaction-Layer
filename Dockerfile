@@ -47,7 +47,7 @@ RUN --mount=type=cache,target=/root/.composer,sharing=locked \
 ######################################################################
 # STAGE 3: Runtime (Apache + PHP) harden
 ######################################################################
-FROM php:8.5-apache-trixie@sha256:7cd25eb48f9763dfeabe8fda3939897aca2001802fadeafa1b602f26c735ef96 AS runtime-base
+FROM php:8.6-apache-trixie@sha256:17e914da4f48db2a395f3a9e69206cd311b2d8dfdebc802477a31a69a246ecff AS runtime-base
 
 # System deps + PHP extensions FIRST — stable layer, cache must not be busted
 # by per-commit ARGs. All volatile ARG/ENV go AFTER this RUN.

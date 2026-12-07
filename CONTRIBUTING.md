@@ -42,7 +42,7 @@ MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd):/app" -w //app composer:2 install 
 # Audit sicurezza dipendenze (bloccante in CI)
 MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd):/app" -w //app composer:2 audit --no-dev
 
-# Test PHPUnit (PHP 8.5 locale, con vendor installato)
+# Test PHPUnit (PHP 8.6 locale, con vendor installato)
 php vendor/bin/phpunit
 
 # Analisi statica

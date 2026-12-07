@@ -20,6 +20,12 @@ final class PreMigrationBackupTest extends DbTestCase
 
     protected function tearDown(): void
     {
+        // Test saltato in parent::setUp() (niente DB_HOST): $this->dir resta '' e glob('/*')
+        // cancellerebbe i file in / (da root anche i symlink /lib64, /bin di Debian).
+        if ($this->dir === '') {
+            parent::tearDown();
+            return;
+        }
         foreach (glob($this->dir . '/*') ?: [] as $f) {
             unlink($f);
         }
