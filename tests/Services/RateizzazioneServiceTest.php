@@ -39,6 +39,51 @@ final class RateizzazioneServiceTest extends TestCase
         $this->assertSame($expected, array_column($parts, 'dataValidita'));
     }
 
+    /** @return array<string,array{string,list<string>}> */
+    public static function todayProvider(): array
+    {
+        return [
+            '31 gennaio' => ['2027-01-31', ['2027-02-28', '2027-03-31', '2027-04-30']],
+            '30 gennaio' => ['2027-01-30', ['2027-02-28', '2027-03-31', '2027-04-30']],
+            '29 gennaio' => ['2027-01-29', ['2027-02-28', '2027-03-31', '2027-04-30']],
+            '29 gennaio bisestile' => ['2028-01-29', ['2028-02-29', '2028-03-31', '2028-04-30']],
+            '31 marzo' => ['2027-03-31', ['2027-04-30', '2027-05-31', '2027-06-30']],
+            '31 ottobre' => ['2027-10-31', ['2027-11-30', '2027-12-31', '2028-01-31']],
+            '15 dicembre' => ['2026-12-15', ['2027-01-15', '2027-02-15', '2027-03-15']],
+            '30 novembre' => ['2026-11-30', ['2026-12-30', '2027-01-30', '2027-02-28']],
+        ];
+    }
+
+    /** Prima rata a oggi + 1 mese, ancorata come il calcolo JS di rateizzazione.html.twig. */
+    #[DataProvider('todayProvider')]
+    public function testPrimaRataUnMeseDaOggiSenzaSaltareMesi(string $today, array $expected): void
+    {
+        $parts = RateizzazioneService::buildPartsWithDates(90.0, 3, new DateTimeImmutable($today . ' 10:00:00'));
+        $this->assertSame($expected, array_column($parts, 'dataScadenza'));
+        $this->assertSame(
+            $expected[0],
+            RateizzazioneService::firstDueFromToday(new DateTimeImmutable($today))->format('Y-m-d')
+        );
+    }
+
+    public function testPrimaRataSempreNelMeseSuccessivo(): void
+    {
+        $day = new DateTimeImmutable('2027-01-01');
+        for ($d = 0; $d < 731; $d++, $day = $day->modify('+1 day')) {
+            $next = $day->modify('first day of next month')->format('Y-m');
+            $this->assertSame($next, RateizzazioneService::firstDueFromToday($day)->format('Y-m'), 'oggi ' . $day->format('Y-m-d'));
+            $dates = array_column(RateizzazioneService::buildPartsWithDates(60.0, 6, $day), 'dataScadenza');
+            $this->assertSame($next, substr($dates[0], 0, 7), 'oggi ' . $day->format('Y-m-d'));
+            for ($i = 1; $i < count($dates); $i++) {
+                $this->assertSame(
+                    (new DateTimeImmutable($dates[$i - 1]))->modify('first day of next month')->format('Y-m'),
+                    substr($dates[$i], 0, 7),
+                    'mese saltato, oggi ' . $day->format('Y-m-d')
+                );
+            }
+        }
+    }
+
     public function testScadenzeStrettamenteCrescentiPerOgniGiornoDellAnno(): void
     {
         $day = new DateTimeImmutable('2027-01-01');

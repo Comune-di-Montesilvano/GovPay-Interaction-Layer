@@ -45,8 +45,8 @@ class RateizzazioneService
     {
         $parts = self::splitAmount($total, $n);
         $start = $startDate ? DateTimeImmutable::createFromMutable((new \DateTime())->setTimestamp($startDate->getTimestamp())) : new DateTimeImmutable();
-        // Prima rata: +1 mese rispetto a oggi (comportamento precedente)
-        $first = $start->modify('+1 month');
+        // Prima rata: +1 mese rispetto a oggi, senza overflow (31/01 -> 28/02, non 03/03)
+        $first = self::firstDueFromToday($start);
         $anchorMode = self::detectAnchorMode((int)$first->format('j'), (int)$first->format('n'), (int)$first->format('Y'));
         $result = [];
         for ($i = 0; $i < count($parts); $i++) {
@@ -83,6 +83,25 @@ class RateizzazioneService
             ];
         }
         return $result;
+    }
+
+    /**
+     * Prima scadenza di default: oggi + 1 mese, sempre nel mese successivo. Stessa regola del
+     * calcolo JS in rateizzazione.html.twig (31 o fine febbraio -> fine mese, 30 -> 30 o fine
+     * febbraio, altrimenti stesso giorno limitato all'ultimo del mese).
+     */
+    public static function firstDueFromToday(DateTimeImmutable $today): DateTimeImmutable
+    {
+        $day = (int)$today->format('j');
+        $isFeb = $today->format('n') === '2';
+        $last = (int)$today->format('t');
+        $mode = match (true) {
+            $day === 31 => 'EOM',
+            $day === 30 => 'D30',
+            $isFeb && $day >= 28, $day === $last => 'EOM',
+            default => 'NORMAL',
+        };
+        return self::addMonthsWithAnchor($today, 1, $mode);
     }
 
     /**
