@@ -16,7 +16,7 @@ runs:
         coverage: ${{ inputs.coverage }}
         # Stessa versione del FROM composer nel Dockerfile (dependabot aggiorna solo quello;
         # lo step "Composer CI allineato al Dockerfile" di build-test fallisce se divergono).
-        tools: composer:2.11.1
+        tools: composer:2.11.3
 
     - name: Cache Composer dependencies
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
