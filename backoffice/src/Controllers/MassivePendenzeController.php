@@ -714,7 +714,7 @@ class MassivePendenzeController
         if (!empty($norm['dataScadenza'])) {
             return new \DateTimeImmutable((string)$norm['dataScadenza']);
         }
-        return empty($norm['dateRate']) ? (new \DateTimeImmutable('today'))->modify('+1 month') : null;
+        return empty($norm['dateRate']) ? \App\Services\RateizzazioneService::firstDueFromToday(new \DateTimeImmutable('today')) : null;
     }
 
     private static function rowToPayload(array $norm, string $idTipoPendenza, string $batchId, string $operatore): array
