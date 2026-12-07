@@ -107,7 +107,9 @@ class RateizzazioneService
      */
     private static function addMonthsWithAnchor(DateTimeImmutable $baseFirst, int $offset, string $anchorMode): DateTimeImmutable
     {
-        $targetBase = $baseFirst->modify('+' . $offset . ' month');
+        // Mese target dal primo del mese: modify('+N month') su un 29/30/31 va in overflow
+        // (31/01 + 1 mese = 03/03) e salta febbraio, duplicando la scadenza della rata dopo.
+        $targetBase = $baseFirst->modify('first day of this month')->modify('+' . $offset . ' month');
         $y = (int)$targetBase->format('Y');
         $m = (int)$targetBase->format('n');
         $last = (int)$targetBase->modify('last day of this month')->format('j');
