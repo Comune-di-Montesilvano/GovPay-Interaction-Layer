@@ -70,6 +70,7 @@ jobs:
 
       # Dependabot aggiorna solo il FROM composer del Dockerfile: senza questo controllo la
       # versione di setup-php resta indietro in silenzio (successo: 2.10.3 contro 2.11.1).
+      # Sulle PR dependabot l'allineamento lo fa dependabot-automerge.yml (commit del bot).
       - name: Composer CI allineato al Dockerfile
         run: |
           set -euo pipefail
