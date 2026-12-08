@@ -32,8 +32,8 @@ RUN --mount=type=cache,target=/root/.npm,sharing=locked \
 ######################################################################
 # STAGE 2: Composer vendor builder (solo dipendenze PHP)
 ######################################################################
-# Versione esplicita (non solo `composer:2`): dependabot propone il bump del tag, da allineare
-# a `tools: composer:X.Y.Z` in .github/workflows/ci.yml.
+# Versione esplicita (non solo `composer:2`): dependabot propone il bump del tag e
+# dependabot-automerge.yml allinea `tools: composer:X.Y.Z` in .github/actions/php-deps/action.yml.
 FROM composer:2.11.3@sha256:5b2137f112f939a92788ceb5e55f54859d9dbf467a44037cf7760bdda949f365 AS vendor_builder
 WORKDIR /app
 COPY --link composer.json composer.lock* ./

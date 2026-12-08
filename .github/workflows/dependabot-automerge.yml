@@ -3,6 +3,7 @@ name: Dependabot auto-merge
 # merge queue attiva `gh pr merge --auto` accoda la PR appena i required check sono verdi; la
 # coda testa ogni PR sul tip aggiornato di main, quindi non serve piu' aggiornare i branch behind.
 # Major: nessuna azione, la PR resta aperta come promemoria per l'upgrade manuale.
+# Bump di composer (FROM del Dockerfile): il bot allinea anche `tools: composer:` della CI.
 # Eccezione: cambio di tag immagine php/mariadb (es. php 8.5 -> 8.6, mariadb 12.3 -> 12.4) —
 # dependabot li classifica minor ma sono upgrade di runtime/DB, restano manuali come le major.
 # Il solo cambio di digest sullo stesso tag (es. php 8.5.x ripubblicato con un fix CVE) va invece
@@ -57,6 +58,37 @@ jobs:
         with:
           client-id: ${{ secrets.GIL_BOT_CLIENT_ID }}
           private-key: ${{ secrets.GIL_BOT_PRIVATE_KEY }}
+
+      # Bump del FROM composer nel Dockerfile: dependabot non tocca `tools: composer:` di
+      # php-deps, e il check "Composer CI allineato al Dockerfile" di build-test fallirebbe in
+      # coda. Versione letta dal Dockerfile del branch (anche dentro un gruppo minor-patch),
+      # commit via API contents col token dell'App: verificato, e fa ripartire i check.
+      # Il nuovo commit riattiva questo workflow (synchronize): al secondo giro e' un no-op.
+      - name: Allinea composer della CI al Dockerfile
+        if: >-
+          steps.app.outcome == 'success' &&
+          steps.meta.outputs.package-ecosystem == 'docker' &&
+          contains(steps.meta.outputs.dependency-names, 'composer')
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+          f=.github/actions/php-deps/action.yml
+          gh api "repos/$REPO/contents/Dockerfile?ref=$BRANCH" --jq .content | base64 -d > "$RUNNER_TEMP/Dockerfile"
+          gh api "repos/$REPO/contents/$f?ref=$BRANCH" > "$RUNNER_TEMP/action.json"
+          jq -r .content "$RUNNER_TEMP/action.json" | base64 -d > "$RUNNER_TEMP/cur.yml"
+          ver=$(sed -nE 's/^FROM composer:([0-9]+\.[0-9]+\.[0-9]+)@sha256:[0-9a-f]{64} AS vendor_builder.*/\1/p' "$RUNNER_TEMP/Dockerfile")
+          [ -n "$ver" ] || { echo "::error::FROM composer non trovato nel Dockerfile di $BRANCH"; exit 1; }
+          sed -E "s/^( +tools: composer:)[0-9]+\.[0-9]+\.[0-9]+$/\1$ver/" "$RUNNER_TEMP/cur.yml" > "$RUNNER_TEMP/new.yml"
+          grep -qE "^ +tools: composer:$ver$" "$RUNNER_TEMP/new.yml" || { echo "::error::tools: composer: non trovato in $f"; exit 1; }
+          if cmp -s "$RUNNER_TEMP/cur.yml" "$RUNNER_TEMP/new.yml"; then echo "composer $ver gia' allineato"; exit 0; fi
+          gh api -X PUT "repos/$REPO/contents/$f" \
+            -f message="ci: allinea composer CI a $ver" \
+            -f branch="$BRANCH" \
+            -f sha="$(jq -r .sha "$RUNNER_TEMP/action.json")" \
+            -f content="$(base64 -w0 "$RUNNER_TEMP/new.yml")" --jq .commit.html_url
 
       - name: Abilita auto-merge
         if: steps.app.outcome == 'success'

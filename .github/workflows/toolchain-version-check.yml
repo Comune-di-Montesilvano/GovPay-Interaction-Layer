@@ -8,8 +8,9 @@ name: Toolchain version check
 # dependabot li ignora entrambi per non spezzarli).
 # Quando esce una versione piu' nuova, dopo un cooldown come dependabot (una release
 # compromessa e ritirata nel frattempo non arriva mai a una PR), apre una PR di aggiornamento
-# (come ComunicaPA trivy-version-check.yml). La PR NON ha auto-merge: il cambio di uno scanner
-# o del verificatore di firme resta una decisione umana (release notes, check verdi).
+# (come ComunicaPA trivy-version-check.yml) con auto-merge (squash, merge queue): entra in main
+# solo se tutti i required check sono verdi, e nei check della PR gira gia' la versione nuova
+# dello scanner/del verificatore. Check rossi = la PR resta aperta per una revisione manuale.
 # Commit verificato via GraphQL col token della GitHub App (scripts/security/gh-commit.mjs, solo
 # i file del tool): con il GITHUB_TOKEN la PR resterebbe senza check. Nei check della PR gli
 # scanner girano gia' con la versione nuova. Il job fallisce se i punti dello stesso tool
@@ -241,12 +242,13 @@ jobs:
 
           Release notes: $NOTES
 
-          Nessun auto-merge: leggere le release notes e mergiare a mano se i check sono verdi.
+          Auto-merge attivo: entra in coda appena i required check sono verdi. Se un check fallisce resta aperta per revisione manuale.
 
           _PR aperta da \`toolchain-version-check.yml\`._
           EOF
           )")
           echo "PR: $url" >> "$GITHUB_STEP_SUMMARY"
+          gh pr merge --auto --squash "$url"
 
           # Issue della versione precedente del workflow: sostituita dalla PR.
           GH_TOKEN="$ISSUES_TOKEN" gh issue list -R "$REPO" --state open --search "in:title \"Aggiornare $TOOL a\"" --json number --jq '.[].number' \
