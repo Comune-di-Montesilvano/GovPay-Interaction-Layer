@@ -68,6 +68,16 @@ jobs:
         run: |
           node --test scripts/security/test/*.test.mjs
 
+      # Stesso controllo di e2e/run.sh, ma sulla PR: senza, un disallineamento si scopre solo
+      # nei job e2e/upgrade di docker-publish.yml, al tag di release (v1.16.3).
+      - name: Playwright e2e allineato all'immagine
+        run: |
+          set -euo pipefail
+          pkg=$(sed -nE 's/^ *"@playwright\/test": *"([0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' e2e/package.json)
+          img=$(sed -nE 's#^ *image: mcr\.microsoft\.com/playwright:v([0-9]+\.[0-9]+\.[0-9]+)-noble@sha256:[0-9a-f]{64}$#\1#p' e2e/docker-compose.e2e.yml)
+          [ -n "$pkg" ] && [ "$pkg" = "$img" ] || { echo "::error file=e2e/docker-compose.e2e.yml::@playwright/test '$pkg' diverso dall'immagine Playwright '$img'"; exit 1; }
+          echo "playwright $pkg"
+
       # Dependabot aggiorna solo il FROM composer del Dockerfile: senza questo controllo la
       # versione di setup-php resta indietro in silenzio (successo: 2.10.3 contro 2.11.1).
       # Sulle PR dependabot l'allineamento lo fa dependabot-automerge.yml (commit del bot).

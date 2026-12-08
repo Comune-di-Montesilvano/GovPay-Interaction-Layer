@@ -143,5 +143,8 @@ updates:
     groups:
       minor-patch:
         update-types: ["minor", "patch"]
+    # Dependabot chiama l'immagine `playwright` (senza registry): col solo nome completo la #289
+    # l'ha aggiornata a 1.65.2 senza @playwright/test e la pipeline di v1.16.3 e' fallita.
     ignore:
+      - dependency-name: "playwright"
       - dependency-name: "mcr.microsoft.com/playwright"
