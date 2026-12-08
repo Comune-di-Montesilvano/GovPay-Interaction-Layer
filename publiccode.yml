@@ -1,8 +1,8 @@
 publiccodeYmlVersion: "0"
 name: GovPay Interaction Layer
 url: https://github.com/Comune-di-Montesilvano/GovPay-Interaction-Layer
-softwareVersion: 1.16.2
-releaseDate: 2026-11-27
+softwareVersion: 1.16.3
+releaseDate: 2026-12-08
 platforms:
   - web
 categories:
