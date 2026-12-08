@@ -17,7 +17,7 @@ TAG="${1:?uso: $0 <tag immagine, es. 1.6.9 o latest>}"
 CLI="${CONTAINER_CLI:-docker}"
 REPO="Comune-di-Montesilvano/GovPay-Interaction-Layer"
 REGISTRY="ghcr.io/comune-di-montesilvano"
-COSIGN="ghcr.io/sigstore/cosign/cosign:v3.1.4@sha256:0f06154836d2de34f887a5c273506d52ca43edaa1d9e53e6510fa78a48f69c2d"
+COSIGN="ghcr.io/sigstore/cosign/cosign:v3.1.6@sha256:7d08ec40d6f6fd9ced81a498c367ee6d4dd90d73218f58a791f78661bdbef769"
 # Solo firme fatte da docker-publish.yml di questo repo, su un tag v* o sul rebuild di main.
 IDENTITY="^https://github.com/${REPO}/\.github/workflows/docker-publish\.yml@refs/(tags/v.*|heads/main)$"
 ISSUER="https://token.actions.githubusercontent.com"
