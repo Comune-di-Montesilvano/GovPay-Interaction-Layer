@@ -38,7 +38,7 @@ description:
       - Frontoffice cittadini e sportello per pagamenti spontanei e da avviso IUV
       - Autenticazione OIDC con supporto SPID/CIE e SPID persona giuridica per le imprese (integrabile tramite Login Proxy / SATOSA)
       - Integrazione avanzata con App IO per avvisi di pagamento e notifiche di avvenuta regolarizzazione
-      - Marca da Bollo Telematica: @e.bollo 2.0 (pagopa-mbd-service v2, posizione creata da pagoPA, ricevuta in area personale) o modalità GovPay (SANP 3.12.0)
+      - Marca da Bollo Telematica con @e.bollo 2.0 (pagopa-mbd-service v2, posizione creata da pagoPA, ricevuta in area personale) o pendenza GovPay (SANP 3.12.0)
       - Scanner TEFA per la gestione e ripartizione del tributo ambientale
       - Dashboard analitica in tempo reale con grafici Chart.js e reportistiche per tipologia
       - Gestione e sincronizzazione IBAN e conti di accredito da GovPay
