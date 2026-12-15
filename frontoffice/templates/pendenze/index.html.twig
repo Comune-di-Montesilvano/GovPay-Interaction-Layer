@@ -256,6 +256,55 @@
 
     {% endif %}
 
+    {% if marche_bollo is defined and marche_bollo %}
+      <div class="table-wrap" style="margin-top:var(--sp-6);" id="marche-bollo">
+        <div class="table-toolbar">
+          <div class="left">
+            <span style="font-size:13px;color:var(--fg-3);">{{ 'Marche da bollo digitali'|trans }}</span>
+          </div>
+        </div>
+        <table class="table">
+          <thead>
+            <tr>
+              <th>{{ 'Documento'|trans }}</th>
+              <th style="text-align:right;">{{ 'Importo'|trans }}</th>
+              <th>{{ 'Data richiesta'|trans }}</th>
+              <th>{{ 'Stato'|trans }}</th>
+              <th style="text-align:right;">{{ 'Azioni'|trans }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for mb in marche_bollo %}
+              {% set mb_cls = mb.stato == 'PAGATA' ? 'status-paid' : (mb.stato == 'IN_ATTESA' ? 'status-pay' : (mb.stato == 'SCADUTA' ? 'status-due' : 'status-cancel')) %}
+              {% set mb_label = mb.stato == 'PAGATA' ? 'Pagata' : (mb.stato == 'IN_ATTESA' ? 'In attesa di pagamento' : (mb.stato == 'SCADUTA' ? 'Scaduta' : 'Non riuscita')) %}
+              <tr>
+                <td class="cell-main">
+                  <div style="font-weight:600;">{{ mb.documento_titolo|default('—') }}</div>
+                  {% if mb.nav %}<div class="mono" style="font-size:12px;color:var(--fg-3);">{{ mb.nav }}</div>{% endif %}
+                  {% if mb.creata_da_altri %}
+                    <div style="font-size:12px;color:var(--fg-3);margin-top:2px;">{{ 'Richiesta indicando il tuo codice fiscale senza accesso con il tuo profilo'|trans }}</div>
+                  {% endif %}
+                </td>
+                <td class="amount" data-label="{{ 'Importo'|trans }}" style="text-align:right;white-space:nowrap;">€ {{ mb.importo|number_format(2, ',', '.') }}</td>
+                <td data-label="{{ 'Data richiesta'|trans }}">{{ mb.created_at ? mb.created_at|date('d/m/Y') : '—' }}</td>
+                <td data-label="{{ 'Stato'|trans }}">
+                  <span class="status {{ mb_cls }}"><span class="dot"></span>{{ mb_label|trans }}</span>
+                </td>
+                <td class="cell-actions" style="text-align:right;">
+                  {% if mb.ricevuta_url %}
+                    <a class="btn btn-sm btn-outline" href="{{ mb.ricevuta_url }}" title="{{ 'Scarica marca da bollo'|trans }}">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
+                      <span class="sr-only">{{ 'Scarica marca da bollo'|trans }}</span>
+                    </a>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+
   </div>
 </section>
 

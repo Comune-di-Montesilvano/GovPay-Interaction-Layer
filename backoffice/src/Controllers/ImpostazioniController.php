@@ -16,6 +16,8 @@ use App\Config\SettingsRepository;
 use App\Config\ConfigLoader;
 use App\Database\Connection;
 use App\Logger;
+use App\Services\Ebollo\EbolloService;
+use App\Services\Ebollo\EbolloV2Client;
 use App\Controllers\ConfigurazioneController;
 
 /**
@@ -96,7 +98,6 @@ class ImpostazioniController
             'PAGOPA_CHECKOUT_RETURN_CANCEL_URL' => $plain($pagopa['checkout_return_cancel_url'] ?? ''),
             'PAGOPA_CHECKOUT_RETURN_ERROR_URL'  => $plain($pagopa['checkout_return_error_url'] ?? ''),
             'PAGOPA_CHECKOUT_CONFIGURED'        => ($plain($pagopa['checkout_ec_base_url'] ?? '') !== '' && $plain($pagopa['checkout_subscription_key'] ?? '') !== '') ? '1' : '0',
-            'PAGOPA_EBOLLO_ENABLED'             => ($plain($pagopa['ebollo_enabled'] ?? '0') === '1') ? '1' : '0',
             'PAGOPA_EBOLLO_MODE'                => $plain($pagopa['ebollo_mode'] ?? 'legacy'),
             'BIZ_EVENTS_HOST'                   => $plain($pagopa['biz_events_host'] ?? ''),
             'BIZ_EVENTS_API_KEY'                => $plain($pagopa['biz_events_api_key'] ?? ''),
@@ -350,8 +351,30 @@ class ImpostazioniController
             'checkout_ec_base_url', 'checkout_company_name',
             'checkout_return_ok_url', 'checkout_return_cancel_url', 'checkout_return_error_url',
             'ebollo_base_url', 'ebollo_mode', 'ebollo_id_ci_service',
+            'ebollo_giorni_validita', 'ebollo_max_giornaliere', 'ebollo_retention_mesi',
             'payment_options_url', 'biz_events_host', 'tassonomie_url',
         ];
+
+        // Base URL @e.bollo: solo host pagoPA (le subscription key non escono verso altri host).
+        if (array_key_exists('ebollo_base_url', $body)) {
+            $ebolloUrl = trim((string)$body['ebollo_base_url']);
+            if ($ebolloUrl !== '') {
+                $normalized = EbolloV2Client::normalizeBaseUrl($ebolloUrl);
+                if ($normalized === null) {
+                    return $this->jsonError('Base URL @e.bollo non ammesso: usare https://api.platform.pagopa.it/pagopa-mbd-service/v2 (o api.uat.platform.pagopa.it per il collaudo).');
+                }
+                $body['ebollo_base_url'] = $normalized;
+            }
+        }
+        foreach (['ebollo_giorni_validita', 'ebollo_max_giornaliere', 'ebollo_retention_mesi'] as $intKey) {
+            if (array_key_exists($intKey, $body)) {
+                $v = trim((string)$body[$intKey]);
+                if ($v !== '' && (preg_match('/^\d{1,6}$/', $v) !== 1 || (int)$v < 1)) {
+                    return $this->jsonError("Valore non valido per {$intKey}: numero intero positivo.");
+                }
+                $body[$intKey] = $v;
+            }
+        }
         $encryptedKeys = ['checkout_subscription_key', 'ebollo_subscription_key', 'ebollo_subscription_key_secondary', 'payment_options_key', 'biz_events_api_key'];
 
         $merged = $existing;
@@ -919,120 +942,42 @@ class ImpostazioniController
         return $this->jsonOk("pagoPA Checkout: HTTP {$httpCode} — server raggiungibile.");
     }
 
+    /**
+     * Verifica configurazione @e.bollo 2.0 senza creare posizioni: getPaymentReceiptsV2 su un
+     * NAV fittizio. 404 = chiave accettata e servizio raggiungibile; 401/403 = chiave rifiutata.
+     */
     public function testEBollo(Request $request, Response $response): Response
     {
         $this->requireAdminOrAbove();
 
-        $url = SettingsRepository::get('pagopa', 'ebollo_base_url', '');
-        $candidateKeys = array_values(array_filter(array_unique([
-            (string)SettingsRepository::get('pagopa', 'ebollo_subscription_key', ''),
-            (string)SettingsRepository::get('pagopa', 'ebollo_subscription_key_secondary', ''),
-            (string)SettingsRepository::get('pagopa', 'checkout_subscription_key', ''),
-        ]), static fn (string $k): bool => trim($k) !== ''));
-
-        $idDominio = SettingsRepository::get('entity', 'id_dominio', '');
-        // SANP 3.12.0 @e.bollo 2.0 (Pagamento dovuto): idCIService da valorizzare con 00005.
-        $idCiService = SettingsRepository::get('pagopa', 'ebollo_id_ci_service', '00005');
-        if (empty($idCiService)) {
-            $idCiService = '00005';
+        $configError = EbolloService::configError();
+        if ($configError !== null) {
+            return $this->jsonError('@e.bollo: ' . $configError);
         }
-
-        if (empty($url)) {
-            return $this->jsonError('URL @e.bollo non configurato.');
-        }
-        if (count($candidateKeys) === 0) {
-            return $this->jsonError('Subscription Key @e.bollo non configurata (né fallback Checkout).');
-        }
-        if (empty($idDominio)) {
+        $idDominio = trim((string)SettingsRepository::get('entity', 'id_dominio', ''));
+        if ($idDominio === '') {
             return $this->jsonError('ID Dominio non configurato.');
         }
 
-        $endpointBase = rtrim((string)$url, '/') . '/organizations/' . rawurlencode((string)$idDominio) . '/mbd';
-        $ch = curl_init($endpointBase);
-        if ($ch === false) {
-            return $this->jsonError('URL @e.bollo non valido.');
-        }
-
         try {
-            $requestId = bin2hex(random_bytes(16));
-        } catch (\Throwable) {
-            $requestId = sha1((string)microtime(true));
+            $result = EbolloService::clientFromSettings()->receipt($idDominio, '300000000000000000');
+        } catch (\InvalidArgumentException $e) {
+            return $this->jsonError('@e.bollo: ' . $e->getMessage());
         }
 
-        $payload = [
-            'paymentNotices' => [[
-                'firstName' => 'TEST',
-                'lastName' => 'UTENTE',
-                'fiscalCode' => 'RSSMRA80A01H501U',
-                'email' => 'test@example.com',
-                'amount' => 1600,
-                'province' => 'RM',
-            ]],
-            'idCIService' => (string)$idCiService,
-            'returnUrls' => [
-                'successUrl' => 'https://example.com/ok',
-                'cancelUrl' => 'https://example.com/cancel',
-                'errorUrl' => 'https://example.com/error',
-            ],
-        ];
-
-        $result = false;
-        $httpCode = 0;
-        $curlErr = '';
-        $usedKeyIndex = 0;
-        foreach ($candidateKeys as $idx => $key) {
-            curl_setopt_array($ch, [
-                CURLOPT_URL => $endpointBase,
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_TIMEOUT => 8,
-                CURLOPT_POST => true,
-                CURLOPT_POSTFIELDS => json_encode($payload),
-                CURLOPT_SSL_VERIFYPEER => false,
-                CURLOPT_HTTPHEADER => [
-                    'Content-Type: application/json',
-                    'Accept: application/json',
-                    'Ocp-Apim-Subscription-Key: ' . $key,
-                    'X-Request-Id: ' . $requestId,
-                ],
-            ]);
-
-            $result = curl_exec($ch);
-            $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            $curlErr = curl_error($ch);
-            $usedKeyIndex = $idx + 1;
-            if ($result === false || $curlErr) {
-                break;
-            }
-            if ($httpCode !== 401 && $httpCode !== 403) {
-                break;
-            }
+        if ($result->status === 0) {
+            return $this->jsonError('@e.bollo: ' . $result->reason() . ' — host non raggiungibile.');
         }
-        if ($result === false || $curlErr) {
-            return $this->jsonError("@e.bollo: connessione fallita — {$curlErr}");
+        if ($result->status === 401 || $result->status === 403) {
+            return $this->jsonError("@e.bollo: HTTP {$result->status} — subscription key non valida o prodotto non abilitato.");
         }
-        if ($httpCode === 0) {
-            return $this->jsonError('@e.bollo: nessuna risposta (timeout o host non raggiungibile).');
+        if ($result->status === 404) {
+            return $this->jsonOk('@e.bollo 2.0: servizio raggiungibile e chiave accettata (HTTP 404 sul NAV di prova, atteso).');
         }
-
-        $body = json_decode((string)$result, true);
-        $detail = is_array($body) ? trim((string)($body['detail'] ?? '')) : '';
-
-        if ($httpCode === 401 || $httpCode === 403) {
-            return $this->jsonError("@e.bollo: HTTP {$httpCode} — chiave API non valida o mancante.");
+        if ($result->status === 429) {
+            return $this->jsonError('@e.bollo: HTTP 429 — troppe richieste, riprovare più tardi.');
         }
-        if ($httpCode === 400 || $httpCode === 422) {
-            $suffix = $detail !== '' ? " — {$detail}" : '';
-            return $this->jsonOk("@e.bollo: API raggiungibile — HTTP {$httpCode}{$suffix} (chiave #{$usedKeyIndex})");
-        }
-        if ($httpCode === 404) {
-            $suffix = $detail !== '' ? " — {$detail}" : '';
-            return $this->jsonOk("@e.bollo: endpoint raggiungibile ma organizzazione/servizio non abilitata (HTTP 404){$suffix} (chiave #{$usedKeyIndex})");
-        }
-        if ($httpCode >= 200 && $httpCode < 300) {
-            return $this->jsonOk("@e.bollo: HTTP {$httpCode} — OK (chiave #{$usedKeyIndex}).");
-        }
-
-        return $this->jsonOk("@e.bollo: HTTP {$httpCode} — server raggiungibile (chiave #{$usedKeyIndex}).");
+        return $this->jsonError('@e.bollo: risposta inattesa — ' . $result->reason());
     }
 
     public function testPaymentOptions(Request $request, Response $response): Response

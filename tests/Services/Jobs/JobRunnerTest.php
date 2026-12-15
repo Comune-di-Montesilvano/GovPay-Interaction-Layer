@@ -362,6 +362,7 @@ final class JobRunnerTest extends DbTestCase
             'rendicontazione-govpay' => 'cron-rendicontazione-govpay',
             'pendenze-massive' => 'cron-pendenze-massive',
             'mapping-discovery' => 'cron-mapping-pendenze',
+            'ebollo' => 'cron-ebollo',
         ];
         foreach ($expected as $slug => $suite) {
             self::assertSame($suite, JobRunner::suiteFor($slug), $slug);

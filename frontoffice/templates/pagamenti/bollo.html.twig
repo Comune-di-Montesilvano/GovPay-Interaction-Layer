@@ -234,6 +234,7 @@
                   <input class="input mono" type="text" id="provinciaResidenza" aria-describedby="provinciaResidenza-hint" name="provinciaResidenza" value="{{ old.provinciaResidenza|default('') }}" maxlength="2" placeholder="PE" autocomplete="off" style="text-transform:uppercase;">
                   <p class="hint" id="provinciaResidenza-hint">{{ 'Sigla 2 lettere (es. PE, RM).'|trans }}</p>
                 </div>
+                {% if not ebollo_v2|default(false) %}
                 <div class="field" style="max-width:180px;">
                   {% set selected_year = old.annoRiferimento|default(default_year|default('now'|date('Y'))) %}
                   {% set start_year = (default_year|default('now'|date('Y'))) + 1 %}
@@ -248,13 +249,14 @@
                     {% endfor %}
                   </select>
                 </div>
+                {% endif %}
               </div>
 
               <div style="height:1px;background:var(--border-1);margin:var(--sp-4) 0 var(--sp-3);"></div>
 
               {# ══ Documenti da bollare ══ #}
               <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--sp-3);">
-                <h3 style="font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--fg-3);margin:0;">{{ 'Documenti da bollare'|trans }}</h3>
+                <h3 style="font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--fg-3);margin:0;">{{ (ebollo_v2|default(false) ? 'Documento da bollare' : 'Documenti da bollare')|trans }}</h3>
                 <span id="bolloTotal" style="font-size:14px;font-weight:600;color:var(--fg-1);">€&nbsp;16,00</span>
               </div>
               <p class="hint" style="margin:0 0 var(--sp-3);">{{ 'Inserisci la descrizione di ogni documento. Se alleghi il file, la marca viene associata al suo contenuto tramite impronta digitale. Senza allegato (ad esempio per un modulo compilato online) la marca viene emessa con un identificativo univoco basato sulla descrizione.'|trans }}</p>
@@ -278,6 +280,9 @@
                 </div>
               </div>
 
+              {% if ebollo_v2|default(false) %}
+              <p class="hint" style="margin:0 0 var(--sp-4);">{{ 'Una marca da bollo per ogni pagamento: per bollare più documenti ripeti la richiesta.'|trans }}</p>
+              {% else %}
               <div style="margin-bottom:var(--sp-4);">
                 <button type="button" id="btn-add-doc" class="btn btn-ghost btn-sm">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -285,6 +290,7 @@
                 </button>
                 <span id="doc-limit-msg" style="display:none;font-size:12px;color:var(--fg-3);margin-left:8px;">{{ 'Massimo 5 documenti'|trans }}</span>
               </div>
+              {% endif %}
 
               {# Privacy #}
               <label class="checkbox" style="margin-top:var(--sp-2);">
@@ -296,7 +302,7 @@
               <div style="display:flex;gap:var(--sp-3);justify-content:flex-end;flex-wrap:wrap;margin-top:var(--sp-5);">
                 <button type="submit" class="btn btn-primary btn-lg" data-submit-once>
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>
-                  {{ 'Genera avviso marca da bollo'|trans }}
+                  {{ (ebollo_v2|default(false) ? 'Procedi al pagamento con pagoPA' : 'Genera avviso marca da bollo')|trans }}
                 </button>
               </div>
 
@@ -308,7 +314,7 @@
           <div class="card card-pad">
             <h3>{{ 'Importo fisso'|trans }}</h3>
             <p style="margin:0;font-size:14px;color:var(--fg-2);line-height:1.55;">
-              {{ 'La marca da bollo telematica ha importo fisso di € 16,00 per legge. Puoi aggiungere più documenti nello stesso avviso.'|trans }}
+              {{ (ebollo_v2|default(false) ? 'La marca da bollo telematica ha importo fisso di € 16,00 per legge.' : 'La marca da bollo telematica ha importo fisso di € 16,00 per legge. Puoi aggiungere più documenti nello stesso avviso.')|trans }}
             </p>
           </div>
           <div class="card card-pad">
@@ -320,7 +326,7 @@
           <div class="card card-pad" style="background:var(--ms-warning-bg);border-color:rgba(166,99,0,.2);">
             <h3 style="color:var(--ms-warning);">{{ 'Controlla i dati'|trans }}</h3>
             <p style="margin:0;font-size:13px;color:var(--fg-2);line-height:1.55;">
-              {{ 'Una volta generato l\'avviso i dati non sono modificabili. Verifica codice fiscale e provincia prima di confermare.'|trans }}
+              {{ (ebollo_v2|default(false) ? 'Dopo la conferma verrai indirizzato a pagoPA e i dati non saranno più modificabili. Verifica codice fiscale e provincia prima di procedere.' : 'Una volta generato l\'avviso i dati non sono modificabili. Verifica codice fiscale e provincia prima di confermare.')|trans }}
             </p>
           </div>
         </aside>

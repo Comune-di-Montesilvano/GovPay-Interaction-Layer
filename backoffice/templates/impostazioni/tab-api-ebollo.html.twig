@@ -6,7 +6,11 @@
     </button>
   </div>
   <div class="card-body">
-    <p class="text-muted small mb-4">Configurazione API dedicata @e.bollo per l'avvio dei pagamenti con marca da bollo digitale.</p>
+    <p class="text-muted small mb-2">Marca da bollo digitale nel frontoffice.</p>
+    <ul class="text-muted small mb-4">
+      <li><strong>legacy</strong>: il frontoffice crea una pendenza GovPay con voce marca da bollo (fino a 5 documenti). Con GovPay che non gestisce la marca nei pagamenti avviati presso il PSP, il pagamento fallisce con <code>PAA_SEMANTICA</code> su Checkout/app/PSP fisici.</li>
+      <li><strong>2.0</strong>: la posizione la crea pagoPA (pagopa-mbd-service v2), GovPay non è coinvolto. Un documento per pagamento; stato e ricevuta in <em>Pagamenti → Marche da bollo</em>, verifica periodica dal servizio <em>@e.bollo: verifica pagamenti</em>.</li>
+    </ul>
     <form id="form-api-ebollo" onsubmit="return false;">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
@@ -15,21 +19,21 @@
           <label class="form-label">Modalità integrazione</label>
           {% set _eb_mode = pagopa.ebollo_mode|default('legacy') %}
           <select class="form-select" name="ebollo_mode" {{ not is_superadmin ? 'disabled' : '' }}>
-            <option value="legacy" {{ _eb_mode == 'legacy' ? 'selected' : '' }}>legacy (SANP servizio @e.bollo)</option>
-            <option value="v2" {{ _eb_mode == 'v2' ? 'selected' : '' }}>2.0 (API pagopa-mbd-service)</option>
+            <option value="legacy" {{ _eb_mode == 'legacy' ? 'selected' : '' }}>legacy (pendenza GovPay)</option>
+            <option value="v2" {{ _eb_mode == 'v2' ? 'selected' : '' }}>2.0 (pagopa-mbd-service v2)</option>
           </select>
           {% if not is_superadmin %}
             <input type="hidden" name="ebollo_mode" value="{{ _eb_mode }}">
           {% endif %}
-          <div class="form-text">Default consigliato: <strong>legacy</strong>. Usa <strong>2.0</strong> solo dopo attivazione ufficiale.</div>
+          <div class="form-text">Attiva <strong>2.0</strong> dopo l'abilitazione dell'ente al servizio e un test riuscito.</div>
         </div>
         <div class="col-md-8">
           <label class="form-label">@e.bollo Base URL</label>
           <input type="url" class="form-control" name="ebollo_base_url"
             value="{{ pagopa.ebollo_base_url|default('') }}"
-            placeholder="https://api.platform.pagopa.it/pagopa-mbd-service/v1"
+            placeholder="https://api.platform.pagopa.it/pagopa-mbd-service/v2"
             {{ not is_superadmin ? 'readonly' : '' }}>
-          <div class="form-text">Endpoint base del servizio MBD (@e.bollo).</div>
+          <div class="form-text">Solo <code>api.platform.pagopa.it</code> (produzione) o <code>api.uat.platform.pagopa.it</code> (collaudo); il percorso viene normalizzato a <code>/pagopa-mbd-service/v2</code>.</div>
         </div>
         <div class="col-md-4">
           <label class="form-label">@e.bollo Primary Key</label>
@@ -51,16 +55,26 @@
           </div>
           <div class="form-text">Chiave secondaria APIM (fallback automatico).</div>
         </div>
-        <div class="col-md-6">
-          <label class="form-label">ID CI Service</label>
-          <input type="text" class="form-control font-monospace" name="ebollo_id_ci_service"
-            value="{{ pagopa.ebollo_id_ci_service|default('') }}"
-            placeholder="00005"
+        <div class="col-md-4">
+          <label class="form-label">Validità richiesta (giorni)</label>
+          <input type="number" min="1" max="365" class="form-control" name="ebollo_giorni_validita"
+            value="{{ pagopa.ebollo_giorni_validita|default('') }}" placeholder="15"
             {{ not is_superadmin ? 'readonly' : '' }}>
-          <div class="form-text">Per SANP 3.12.0 Pagamento dovuto usare 00005. Se vuoto, GIL usa automaticamente 00005.</div>
+          <div class="form-text">Dopo questi giorni una richiesta non pagata risulta scaduta in GIL e non viene più verificata. L'API non prevede scadenza: il codice avviso resta pagabile su pagoPA.</div>
         </div>
-        <div class="col-12">
-          <div class="form-text">Se Primary e Secondary sono vuote, GIL prova la Subscription Key del tab pagoPA Checkout.</div>
+        <div class="col-md-4">
+          <label class="form-label">Massimo richieste al giorno</label>
+          <input type="number" min="1" class="form-control" name="ebollo_max_giornaliere"
+            value="{{ pagopa.ebollo_max_giornaliere|default('') }}" placeholder="200"
+            {{ not is_superadmin ? 'readonly' : '' }}>
+          <div class="form-text">Tetto anti-abuso sul totale delle richieste anonime e autenticate (oltre: 3 ogni 10 min per IP, 5 al giorno per codice fiscale).</div>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label">Conservazione dati personali (mesi)</label>
+          <input type="number" min="1" max="240" class="form-control" name="ebollo_retention_mesi"
+            value="{{ pagopa.ebollo_retention_mesi|default('') }}" placeholder="24"
+            {{ not is_superadmin ? 'readonly' : '' }}>
+          <div class="form-text">Oltre questo periodo email, nominativo e ricevuta vengono rimossi (restano CF, NAV, stato e date).</div>
         </div>
       </div>
 

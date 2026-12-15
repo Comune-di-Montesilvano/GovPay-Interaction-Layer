@@ -106,6 +106,16 @@ final class SentryReporterTest extends TestCase
         $this->assertSame('http://example.it/path', SentryReporter::scrubUrl('http://example.it/path'));
     }
 
+    public function testScrubUrlRedactsEbolloLinkToken(): void
+    {
+        $token = str_repeat('ab', 32);
+        $this->assertSame(
+            'https://fo.example.it/bollo/esito?t=%5BREDACTED%5D&r=ok',
+            SentryReporter::scrubUrl('https://fo.example.it/bollo/esito?t=' . $token . '&r=ok')
+        );
+        $this->assertSame(['token' => '[REDACTED]', 'tipo' => 'F'], SentryReporter::scrubSensitiveKeys(['token' => $token, 'tipo' => 'F']));
+    }
+
     public function testScrubSecretsInStringLeavesPlainTextUntouched(): void
     {
         $this->assertSame('Invalid payment notice data', SentryReporter::scrubSecretsInString('Invalid payment notice data'));
