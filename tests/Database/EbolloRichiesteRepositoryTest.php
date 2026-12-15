@@ -117,9 +117,8 @@ final class EbolloRichiesteRepositoryTest extends DbTestCase
         $old = $this->insert($repo, '3');
         self::age($old, '2 DAY');
 
-        $today = new \DateTimeImmutable('today');
-        self::assertSame(2, $repo->countCreatedSince($today));
-        self::assertSame(1, $repo->countCreatedSince($today, 'RSSMRA80A01H501U'));
+        self::assertSame(2, $repo->countCreatedToday());
+        self::assertSame(1, $repo->countCreatedToday('RSSMRA80A01H501U'));
 
         $list = $repo->listByCf('RSSMRA80A01H501U');
         self::assertSame([$a], array_map(static fn (array $r): int => (int)$r['id'], $list), 'CREATA escluse');

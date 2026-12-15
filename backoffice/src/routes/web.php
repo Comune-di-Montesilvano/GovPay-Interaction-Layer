@@ -112,8 +112,17 @@ return function (App $app, Twig $twig): void {
         $group->post('/bollo/govpay-checkout', function (Request $request, Response $response) use ($twig): Response {
             return (new FrontofficeApiController($twig))->bolloGovpayCheckout($request, $response);
         });
-        $group->post('/bollo/ebollo-checkout', function (Request $request, Response $response) use ($twig): Response {
-            return (new FrontofficeApiController($twig))->bolloEbolloCheckout($request, $response);
+        $group->post('/ebollo/richieste', function (Request $request, Response $response) use ($twig): Response {
+            return (new FrontofficeApiController($twig))->ebolloCreaRichiesta($request, $response);
+        });
+        $group->post('/ebollo/stato', function (Request $request, Response $response) use ($twig): Response {
+            return (new FrontofficeApiController($twig))->ebolloStato($request, $response);
+        });
+        $group->post('/ebollo/ricevuta', function (Request $request, Response $response) use ($twig): Response {
+            return (new FrontofficeApiController($twig))->ebolloRicevuta($request, $response);
+        });
+        $group->post('/ebollo/elenco', function (Request $request, Response $response) use ($twig): Response {
+            return (new FrontofficeApiController($twig))->ebolloElenco($request, $response);
         });
         $group->get('/ricevuta/{idDominio}/{iuv}/{ccp}', function (Request $request, Response $response, array $args) use ($twig): Response {
             return (new FrontofficeApiController($twig))->getRicevuta($request, $response, $args);

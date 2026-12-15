@@ -24,6 +24,13 @@ class EbolloRichiesteRepository
 
     public const STATI = ['CREATA', 'IN_ATTESA', 'PAGATA', 'SCADUTA', 'ERRORE'];
 
+    /**
+     * Eta' calcolate dal DB (mai confronti tra orologio PHP e DATETIME MariaDB: i fusi dei due
+     * container possono differire).
+     */
+    private const AGE_COLUMNS = 'TIMESTAMPDIFF(SECOND, ultimo_controllo_at, NOW()) AS secondi_da_controllo,
+        TIMESTAMPDIFF(DAY, created_at, NOW()) AS giorni_eta';
+
     private PDO $pdo;
 
     public function __construct(?PDO $pdo = null)
@@ -108,7 +115,7 @@ class EbolloRichiesteRepository
     /** @return array<string,mixed>|null riga completa (con ricevuta) */
     public function findByTokenHash(string $hash): ?array
     {
-        $stmt = $this->pdo->prepare('SELECT * FROM ebollo_richieste WHERE public_token_hash = :h LIMIT 1');
+        $stmt = $this->pdo->prepare('SELECT *, ' . self::AGE_COLUMNS . ' FROM ebollo_richieste WHERE public_token_hash = :h LIMIT 1');
         $stmt->execute([':h' => $hash]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return is_array($row) ? $row : null;
@@ -117,7 +124,7 @@ class EbolloRichiesteRepository
     /** @return array<string,mixed>|null riga completa (con ricevuta) */
     public function findById(int $id): ?array
     {
-        $stmt = $this->pdo->prepare('SELECT * FROM ebollo_richieste WHERE id = :id LIMIT 1');
+        $stmt = $this->pdo->prepare('SELECT *, ' . self::AGE_COLUMNS . ' FROM ebollo_richieste WHERE id = :id LIMIT 1');
         $stmt->execute([':id' => $id]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return is_array($row) ? $row : null;
@@ -183,11 +190,11 @@ class EbolloRichiesteRepository
         return $stmt->rowCount();
     }
 
-    /** Richieste create da $since (limiti anti-abuso), opzionalmente per CF debitore. */
-    public function countCreatedSince(\DateTimeInterface $since, ?string $cfDebitore = null): int
+    /** Richieste create oggi (data del DB; limiti anti-abuso), opzionalmente per CF debitore. */
+    public function countCreatedToday(?string $cfDebitore = null): int
     {
-        $sql = 'SELECT COUNT(*) FROM ebollo_richieste WHERE created_at >= :s';
-        $params = [':s' => $since->format('Y-m-d H:i:s')];
+        $sql = 'SELECT COUNT(*) FROM ebollo_richieste WHERE created_at >= CURDATE()';
+        $params = [];
         if ($cfDebitore !== null) {
             $sql .= ' AND cf_debitore = :cf';
             $params[':cf'] = $cfDebitore;

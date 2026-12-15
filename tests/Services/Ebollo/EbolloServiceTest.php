@@ -21,12 +21,10 @@ final class EbolloServiceTest extends TestCase
     private InMemoryEbolloRepo $repo;
     /** @var list<array<string,mixed>> */
     private array $history = [];
-    private \DateTimeImmutable $now;
 
     protected function setUp(): void
     {
         $this->repo = new InMemoryEbolloRepo();
-        $this->now = new \DateTimeImmutable('2026-12-15 10:00:00');
         self::seedSettings([
             'pagopa.ebollo_mode' => 'v2',
             'pagopa.ebollo_base_url' => 'https://api.uat.platform.pagopa.it/pagopa-mbd-service/v2',
@@ -58,8 +56,7 @@ final class EbolloServiceTest extends TestCase
         $http = new Client(['handler' => $stack]);
         return new EbolloService(
             $this->repo,
-            static fn (): EbolloV2Client => new EbolloV2Client('https://api.uat.platform.pagopa.it', ['k1'], $http),
-            fn (): \DateTimeImmutable => $this->now
+            static fn (): EbolloV2Client => new EbolloV2Client('https://api.uat.platform.pagopa.it', ['k1'], $http)
         );
     }
 
@@ -166,7 +163,7 @@ final class EbolloServiceTest extends TestCase
     {
         $row = array_replace([
             'id' => 7, 'id_dominio' => '00193460680', 'nav' => '300000000000000001', 'stato' => 'IN_ATTESA',
-            'ultimo_controllo_at' => null, 'created_at' => '2026-12-14 10:00:00', 'public_token_hash' => hash('sha256', str_repeat('a', 64)),
+            'secondi_da_controllo' => null, 'giorni_eta' => 1, 'public_token_hash' => hash('sha256', str_repeat('a', 64)),
         ], $over);
         $this->repo->rows[(int)$row['id']] = $row;
         return $row;
@@ -196,7 +193,7 @@ final class EbolloServiceTest extends TestCase
 
     public function testVerifyRecenteNonChiamaPagopa(): void
     {
-        $row = $this->seedRow(['ultimo_controllo_at' => '2026-12-15 09:59:30']);
+        $row = $this->seedRow(['secondi_da_controllo' => 30]);
         $this->service([])->verify($row);
         self::assertSame([], $this->history);
     }
@@ -220,7 +217,7 @@ final class EbolloServiceTest extends TestCase
 
     public function testTokenPubblicoScaduto(): void
     {
-        $this->seedRow(['created_at' => '2026-01-01 10:00:00']);
+        $this->seedRow(['giorni_eta' => EbolloService::DEFAULT_GIORNI_VALIDITA + EbolloService::LINK_EXTRA_GIORNI + 1]);
         self::assertNull($this->service([])->findByPublicToken(str_repeat('a', 64)));
     }
 
@@ -238,7 +235,7 @@ final class InMemoryEbolloRepo extends EbolloRichiesteRepository
 {
     /** @var array<int,array<string,mixed>> */
     public array $rows = [];
-    /** @var array<string,int> conteggi di countCreatedSince: '*' = totale, CF = per CF */
+    /** @var array<string,int> conteggi di countCreatedToday: '*' = totale, CF = per CF */
     public array $createdToday = [];
     /** @var array<int,int> */
     public array $touched = [];
@@ -302,7 +299,7 @@ final class InMemoryEbolloRepo extends EbolloRichiesteRepository
         return $this->rows[$id] ?? null;
     }
 
-    public function countCreatedSince(\DateTimeInterface $since, ?string $cfDebitore = null): int
+    public function countCreatedToday(?string $cfDebitore = null): int
     {
         return $this->createdToday[$cfDebitore ?? '*'] ?? 0;
     }

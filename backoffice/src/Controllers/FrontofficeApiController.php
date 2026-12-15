@@ -10,11 +10,14 @@ namespace App\Controllers;
 
 use App\Config\SettingsRepository;
 use App\Database\Connection;
+use App\Database\EbolloRichiesteRepository;
 use App\Database\EntrateRepository;
 use App\Database\ExternalPaymentTypeRepository;
 use App\Database\PendenzaTemplateRepository;
 use App\Logger;
+use App\Services\Ebollo\EbolloService;
 use App\Services\GovPayClientFactory;
+use App\Services\ThrowableSummary;
 use GuzzleHttp\Exception\BadResponseException;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -364,108 +367,224 @@ class FrontofficeApiController
         }
     }
 
-    // ── Endpoint: bollo @e.bollo checkout ────────────────────────────────────
+    // ── Endpoint: marca da bollo @e.bollo 2.0 ────────────────────────────────
+
+    /** Limite per IP sulla creazione (fail-closed: errore DB = rifiuto). */
+    private const EBOLLO_IP_LIMIT = 3;
+    private const EBOLLO_IP_WINDOW = 600;
+
+    protected function ebolloService(): EbolloService
+    {
+        return new EbolloService(new EbolloRichiesteRepository());
+    }
 
     /**
-     * POST /api/frontoffice/bollo/ebollo-checkout
+     * POST /api/frontoffice/ebollo/richieste
      *
-     * Body JSON: {
-     *   idDominio: string,
-     *   paymentNotices: [{firstName, lastName, fiscalCode, email, amount, province, documentHash?}],
-     *   idCIService: string,
-     *   returnUrls: {successUrl, cancelUrl, errorUrl}
-     * }
-     * Il frontoffice ha già estratto i dati dal detail pendenza e costruito il payload.
-     * Il backoffice aggiunge le subscription keys da settings e fa la chiamata HTTP.
-     *
-     * Risposta: {success, location} oppure {success:false, message}
+     * Body JSON: {subjectType, fiscalCode, fullName, email, titolo, documentHash, province, cfSessione?}
+     * Crea la posizione su pagopa-mbd-service v2 e ritorna {location, token}. Il frontoffice fa
+     * redirect a `location` (gia' validato: https *.pagopa.it). Limiti: per IP (header X-Real-IP
+     * del frontoffice), per CF e tetto giornaliero (EbolloService).
      */
-    public function bolloEbolloCheckout(Request $request, Response $response): Response
+    public function ebolloCreaRichiesta(Request $request, Response $response): Response
     {
-        if (!$this->verifyMasterToken($request)) {
-            return $this->jsonError('Non autorizzato', 401);
-        }
-
         $body = json_decode((string)$request->getBody(), true);
         if (!is_array($body)) {
             return $this->jsonError('Body JSON non valido', 400);
         }
-
-        $idDominio = trim((string)($body['idDominio'] ?? ''));
-        if ($idDominio === '') {
-            return $this->jsonError('idDominio mancante', 400);
+        if (!EbolloService::isV2Mode()) {
+            return $this->jsonError('Marca da bollo @e.bollo 2.0 non attiva.', 404);
         }
 
-        $baseUrl     = rtrim((string)SettingsRepository::get('pagopa', 'ebollo_base_url', ''), '/');
-        $idCiService = trim((string)SettingsRepository::get('pagopa', 'ebollo_id_ci_service', '00005')) ?: '00005';
-        $body['idCIService'] = $body['idCIService'] ?? $idCiService;
-
-        $candidateKeys = array_values(array_filter(array_unique([
-            trim((string)SettingsRepository::get('pagopa', 'ebollo_subscription_key', '')),
-            trim((string)SettingsRepository::get('pagopa', 'ebollo_subscription_key_secondary', '')),
-            trim((string)SettingsRepository::get('pagopa', 'checkout_subscription_key', '')),
-        ]), static fn (string $k): bool => $k !== ''));
-
-        if ($baseUrl === '' || empty($candidateKeys)) {
-            return $this->jsonError('Configurazione @e.bollo incompleta (Base URL o Subscription Key mancanti)', 503);
+        $ip = trim($request->getHeaderLine('X-Real-IP'));
+        if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
+            $ip = 'sconosciuto';
+        }
+        $allowed = $this->consumeRateBucket('ebollo:ip:' . $ip, self::EBOLLO_IP_LIMIT, self::EBOLLO_IP_WINDOW);
+        if ($allowed !== true) {
+            return $this->jsonError('Troppe richieste. Riprova tra qualche minuto.', 429);
         }
 
-        $requestPayload = [
-            'paymentNotices' => $body['paymentNotices'] ?? [],
-            'idCIService'    => $body['idCIService'],
-            'returnUrls'     => $body['returnUrls'] ?? [],
-        ];
-
-        if (empty($requestPayload['paymentNotices'])) {
-            return $this->jsonError('paymentNotices mancanti', 400);
-        }
-
-        $requestId = bin2hex(random_bytes(16));
-
-        $httpClient = new \GuzzleHttp\Client([
-            'timeout' => 20, 'connect_timeout' => 10,
-            'allow_redirects' => false, 'http_errors' => false,
-        ]);
-
-        $redirectUrl = '';
-        $lastStatus  = 0;
-        $lastBody    = null;
-
-        foreach ($candidateKeys as $subscriptionKey) {
-            $resp        = $httpClient->request('POST', $baseUrl . '/organizations/' . rawurlencode($idDominio) . '/mbd', [
-                'headers' => [
-                    'Accept'                    => 'application/json',
-                    'Content-Type'              => 'application/json',
-                    'Ocp-Apim-Subscription-Key' => $subscriptionKey,
-                    'X-Request-Id'              => $requestId,
-                ],
-                'json'  => $requestPayload,
+        $cfSessione = trim((string)($body['cfSessione'] ?? ''));
+        try {
+            $res = $this->ebolloService()->create([
+                'subjectType' => (string)($body['subjectType'] ?? ''),
+                'fiscalCode' => (string)($body['fiscalCode'] ?? ''),
+                'fullName' => (string)($body['fullName'] ?? ''),
+                'email' => (string)($body['email'] ?? ''),
+                'titolo' => (string)($body['titolo'] ?? ''),
+                'documentHash' => (string)($body['documentHash'] ?? ''),
+                'province' => (string)($body['province'] ?? ''),
+            ], $cfSessione !== '' ? $cfSessione : null);
+        } catch (\Throwable $e) {
+            Logger::getInstance()->error('FrontofficeApi::ebolloCreaRichiesta errore', [
+                'error' => ThrowableSummary::forDisplay($e),
             ]);
-            $lastStatus  = $resp->getStatusCode();
-            $bodyRaw     = (string)$resp->getBody();
-            $lastBody    = json_decode($bodyRaw, true);
-            $redirectUrl = is_array($lastBody) ? trim((string)($lastBody['checkoutRedirectUrl'] ?? '')) : '';
+            return $this->jsonError('Al momento non riusciamo ad avviare il pagamento della marca da bollo. Riprova più tardi.', 503);
+        }
 
-            if ($lastStatus !== 401 && $lastStatus !== 403) {
-                break;
+        if (!$res['ok']) {
+            return $this->jsonError($res['message'], $res['status']);
+        }
+        return $this->jsonOk('OK', ['location' => $res['checkoutRedirectUrl'], 'token' => $res['token']]);
+    }
+
+    /**
+     * POST /api/frontoffice/ebollo/stato
+     *
+     * Body JSON: {token} (link pubblico di esito). Verifica il pagamento (al piu' una chiamata
+     * pagoPA ogni 60 s per richiesta) e ritorna i soli campi mostrabili.
+     */
+    public function ebolloStato(Request $request, Response $response): Response
+    {
+        $body = json_decode((string)$request->getBody(), true);
+        $token = is_array($body) ? (string)($body['token'] ?? '') : '';
+        try {
+            $svc = $this->ebolloService();
+            $row = $svc->findByPublicToken($token);
+            if ($row === null) {
+                return $this->jsonError('Richiesta non trovata', 404);
             }
+            $row = $svc->verify($row);
+        } catch (\Throwable $e) {
+            Logger::getInstance()->error('FrontofficeApi::ebolloStato errore', ['error' => ThrowableSummary::forDisplay($e)]);
+            return $this->jsonError('Servizio temporaneamente non disponibile', 503);
         }
+        return $this->jsonOk('OK', ['richiesta' => self::ebolloPublicRow($row, null)]);
+    }
 
-        if ($lastStatus >= 200 && $lastStatus < 300 && $redirectUrl !== '') {
-            Logger::getInstance()->info('FrontofficeApi::bolloEbolloCheckout avviato', [
-                'idDominio' => $idDominio, 'requestId' => $requestId,
-            ]);
-            return $this->jsonOk('@e.bollo checkout avviato', ['location' => $redirectUrl]);
+    /**
+     * POST /api/frontoffice/ebollo/ricevuta
+     *
+     * Body JSON: {token} (link pubblico) oppure {id, cf} (area personale: cf = CF dell'utente
+     * loggato, preso dalla sessione dal frontoffice). Ritorna {content (base64), type, filename}:
+     * gli header di download li imposta il frontoffice (sempre attachment).
+     */
+    public function ebolloRicevuta(Request $request, Response $response): Response
+    {
+        $body = json_decode((string)$request->getBody(), true);
+        if (!is_array($body)) {
+            return $this->jsonError('Body JSON non valido', 400);
         }
-
-        $msg = '';
-        if (is_array($lastBody)) {
-            $msg = trim((string)($lastBody['title'] ?? $lastBody['detail'] ?? ''));
+        try {
+            $svc = $this->ebolloService();
+            $row = $this->ebolloFindForCaller($svc, $body);
+            if ($row === null) {
+                return $this->jsonError('Ricevuta non disponibile', 404);
+            }
+            if ($row['stato'] !== 'PAGATA') {
+                $row = $svc->verify($row);
+            }
+        } catch (\Throwable $e) {
+            Logger::getInstance()->error('FrontofficeApi::ebolloRicevuta errore', ['error' => ThrowableSummary::forDisplay($e)]);
+            return $this->jsonError('Servizio temporaneamente non disponibile', 503);
         }
-        Logger::getInstance()->warning('FrontofficeApi::bolloEbolloCheckout errore API', [
-            'idDominio' => $idDominio, 'status' => $lastStatus, 'requestId' => $requestId, 'body' => $lastBody,
+        $bytes = $row['ricevuta'] ?? null;
+        if ($row['stato'] !== 'PAGATA' || !is_string($bytes) || $bytes === '') {
+            return $this->jsonError('Ricevuta non disponibile', 404);
+        }
+        $type = EbolloService::sniffType($bytes);
+        return $this->jsonOk('OK', [
+            'content' => base64_encode($bytes),
+            'type' => $type,
+            'filename' => 'marca-bollo-' . preg_replace('/\D/', '', (string)$row['nav']) . '.' . EbolloService::receiptExtension($type),
         ]);
-        return $this->jsonError($msg ?: 'Errore @e.bollo. Riprova più tardi.', 503);
+    }
+
+    /**
+     * POST /api/frontoffice/ebollo/elenco
+     *
+     * Body JSON: {cf} = CF dell'utente loggato (dalla sessione del frontoffice). Solo campi
+     * mostrabili: mai email/nominativo (la richiesta puo' averla creata qualcun altro).
+     */
+    public function ebolloElenco(Request $request, Response $response): Response
+    {
+        $body = json_decode((string)$request->getBody(), true);
+        $cf = strtoupper(trim(is_array($body) ? (string)($body['cf'] ?? '') : ''));
+        if (preg_match('/^[A-Z0-9]{11,16}$/', $cf) !== 1) {
+            return $this->jsonError('CF non valido', 400);
+        }
+        try {
+            $rows = (new EbolloRichiesteRepository())->listByCf($cf, 50);
+        } catch (\Throwable $e) {
+            Logger::getInstance()->error('FrontofficeApi::ebolloElenco errore', ['error' => ThrowableSummary::forDisplay($e)]);
+            return $this->jsonError('Servizio temporaneamente non disponibile', 503);
+        }
+        return $this->jsonOk('OK', ['richieste' => array_map(static fn (array $r): array => self::ebolloPublicRow($r, $cf), $rows)]);
+    }
+
+    /**
+     * @param array<string,mixed> $body
+     * @return array<string,mixed>|null
+     */
+    private function ebolloFindForCaller(EbolloService $svc, array $body): ?array
+    {
+        $token = (string)($body['token'] ?? '');
+        if ($token !== '') {
+            return $svc->findByPublicToken($token);
+        }
+        $id = (int)($body['id'] ?? 0);
+        $cf = strtoupper(trim((string)($body['cf'] ?? '')));
+        if ($id <= 0 || preg_match('/^[A-Z0-9]{11,16}$/', $cf) !== 1) {
+            return null;
+        }
+        $row = (new EbolloRichiesteRepository())->findById($id);
+        return ($row !== null && strtoupper((string)$row['cf_debitore']) === $cf) ? $row : null;
+    }
+
+    /**
+     * Campi mostrabili al cittadino. Con $cf (area personale) include id e se la richiesta e'
+     * stata creata da un altro utente/anonimamente.
+     *
+     * @param array<string,mixed> $row
+     * @return array<string,mixed>
+     */
+    private static function ebolloPublicRow(array $row, ?string $cf): array
+    {
+        $out = [
+            'documento_titolo' => (string)($row['documento_titolo'] ?? ''),
+            'stato' => (string)($row['stato'] ?? ''),
+            'nav' => (string)($row['nav'] ?? ''),
+            'importo' => ((int)($row['importo_cent'] ?? 0)) / 100,
+            'created_at' => (string)($row['created_at'] ?? ''),
+            'pagata_at' => (string)($row['pagata_at'] ?? ''),
+            'has_ricevuta' => ($row['stato'] ?? '') === 'PAGATA'
+                && (array_key_exists('has_ricevuta', $row) ? (bool)$row['has_ricevuta'] : !empty($row['ricevuta'])),
+        ];
+        if ($cf !== null) {
+            $out['id'] = (int)($row['id'] ?? 0);
+            $out['creata_da_altri'] = strtoupper((string)($row['cf_sessione'] ?? '')) !== $cf;
+        }
+        return $out;
+    }
+
+    /**
+     * Incrementa un bucket di rate limit. true = consentito, false = oltre limite, null = errore
+     * (il chiamante decide fail-open/fail-closed).
+     */
+    private function consumeRateBucket(string $key, int $limit, int $windowSec): ?bool
+    {
+        $now = time();
+        $threshold = $now - $windowSec;
+        try {
+            $pdo = Connection::getPDO();
+            $stmt = $pdo->prepare(
+                'INSERT INTO rate_limit_buckets (bucket_key, window_start, count) VALUES (:k, :w, 1) '
+                . 'ON DUPLICATE KEY UPDATE '
+                . 'count = IF(window_start < :t, 1, count + 1), '
+                . 'window_start = IF(window_start < :t2, :w2, window_start)'
+            );
+            $stmt->execute([':k' => $key, ':w' => $now, ':w2' => $now, ':t' => $threshold, ':t2' => $threshold]);
+            $sel = $pdo->prepare('SELECT count FROM rate_limit_buckets WHERE bucket_key = :k LIMIT 1');
+            $sel->execute([':k' => $key]);
+            $row = $sel->fetch(\PDO::FETCH_ASSOC);
+            return (is_array($row) ? (int)($row['count'] ?? 0) : 0) <= $limit;
+        } catch (\Throwable $e) {
+            Logger::getInstance()->error('FrontofficeApi::consumeRateBucket errore', [
+                'error' => Logger::sanitizeErrorForDisplay($e->getMessage()),
+            ]);
+            return null;
+        }
     }
 
     // ── Endpoint: checkout carrello ──────────────────────────────────────────

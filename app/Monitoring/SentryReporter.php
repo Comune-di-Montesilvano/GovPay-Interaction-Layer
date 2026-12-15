@@ -73,7 +73,8 @@ class SentryReporter
 
     /**
      * Redige ricorsivamente i valori le cui chiavi matchano pattern PII noti
-     * (cf, codice_fiscale, iban, pan). Difesa in profondità per l'evento
+     * (cf, codice_fiscale, iban, pan) e token di link pubblici (token, `t` = token di esito
+     * marca da bollo nella query string). Difesa in profondità per l'evento
      * inviato a Sentry/GlitchTip — non sostituisce la disciplina a monte su
      * cosa finisce nel $context passato a Logger.
      */
@@ -85,7 +86,7 @@ class SentryReporter
                 $result[$key] = self::scrubSensitiveKeys($value);
                 continue;
             }
-            if (is_string($key) && preg_match('/cf|codice_fiscale|iban|pan/i', $key) === 1) {
+            if (is_string($key) && preg_match('/cf|codice_fiscale|iban|pan|token|^t$/i', $key) === 1) {
                 $result[$key] = '[REDACTED]';
                 continue;
             }

@@ -35,12 +35,10 @@ class EbolloService
 
     /**
      * @param (\Closure(): EbolloV2Client)|null $clientFactory default: da settings
-     * @param (\Closure(): \DateTimeImmutable)|null $now
      */
     public function __construct(
         private readonly EbolloRichiesteRepository $repo,
-        ?\Closure $clientFactory = null,
-        private readonly ?\Closure $now = null
+        ?\Closure $clientFactory = null
     ) {
         $this->clientFactory = $clientFactory ?? static fn (): EbolloV2Client => self::clientFromSettings();
     }
@@ -141,12 +139,11 @@ class EbolloService
             return ['ok' => false, 'status' => 422, 'message' => 'Descrizione del documento non valida.'];
         }
 
-        $today = $this->now()->setTime(0, 0);
-        if ($this->repo->countCreatedSince($today) >= self::maxGiornaliere()) {
+        if ($this->repo->countCreatedToday() >= self::maxGiornaliere()) {
             Logger::getInstance()->warning('ebollo: tetto giornaliero richieste raggiunto');
             return ['ok' => false, 'status' => 429, 'message' => 'Il servizio ha raggiunto il numero massimo di richieste per oggi. Riprova domani.'];
         }
-        if ($this->repo->countCreatedSince($today, $cf) >= self::MAX_PER_CF_GIORNO) {
+        if ($this->repo->countCreatedToday($cf) >= self::MAX_PER_CF_GIORNO) {
             return ['ok' => false, 'status' => 429, 'message' => 'Hai raggiunto il numero massimo di marche da bollo per oggi per questo codice fiscale.'];
         }
 
@@ -222,9 +219,8 @@ class EbolloService
         if ($row === null) {
             return null;
         }
-        $created = new \DateTimeImmutable((string)$row['created_at']);
-        $limit = $created->modify('+' . (self::giorniValidita() + self::LINK_EXTRA_GIORNI) . ' days');
-        return $this->now() > $limit ? null : $row;
+        $eta = (int)($row['giorni_eta'] ?? 0);
+        return $eta > self::giorniValidita() + self::LINK_EXTRA_GIORNI ? null : $row;
     }
 
     /**
@@ -241,7 +237,7 @@ class EbolloService
     }
 
     /**
-     * @param array<string,mixed> $row almeno id, id_dominio, nav, stato?, ultimo_controllo_at?
+     * @param array<string,mixed> $row almeno id, id_dominio, nav; stato e secondi_da_controllo (DB) se noti
      * @return 'PAGATA'|'IN_ATTESA'|'SKIP'|'RATE_LIMITED'|'ERRORE'
      */
     public function check(array $row, bool $force = true): string
@@ -251,11 +247,9 @@ class EbolloService
         if ($nav === '' || $stato === 'PAGATA' || $stato === 'CREATA') {
             return 'SKIP';
         }
-        if (!$force && !empty($row['ultimo_controllo_at'])) {
-            $last = new \DateTimeImmutable((string)$row['ultimo_controllo_at']);
-            if ($this->now()->getTimestamp() - $last->getTimestamp() < self::MIN_SECONDS_BETWEEN_CHECKS) {
-                return 'SKIP';
-            }
+        $sinceCheck = $row['secondi_da_controllo'] ?? null;
+        if (!$force && $sinceCheck !== null && (int)$sinceCheck < self::MIN_SECONDS_BETWEEN_CHECKS) {
+            return 'SKIP';
         }
 
         try {
@@ -314,10 +308,5 @@ class EbolloService
     public function retention(): int
     {
         return $this->repo->purgePersonalData(self::retentionMesi());
-    }
-
-    private function now(): \DateTimeImmutable
-    {
-        return $this->now !== null ? ($this->now)() : new \DateTimeImmutable('now');
     }
 }
