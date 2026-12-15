@@ -11,6 +11,7 @@ use App\Controllers\BackupController;
 use App\Controllers\ConfigurazioneController;
 use App\Controllers\HomeController;
 use App\Controllers\IncassiTassonomiaController;
+use App\Controllers\MarcheBolloController;
 use App\Controllers\FlussiController;
 use App\Controllers\ReportRagioneriaController;
 use App\Controllers\MappingPendenzeController;
@@ -291,6 +292,17 @@ return function (App $app, Twig $twig): void {
     $app->get('/pagamenti/incassi-tassonomia', function(Request $request, Response $response) use ($twig): Response {
         $controller = new IncassiTassonomiaController($twig);
         return $controller->index($request, $response);
+    });
+
+    // Marche da bollo @e.bollo 2.0 (sezione Pagamenti)
+    $app->get('/pagamenti/marche-bollo', function(Request $request, Response $response) use ($twig): Response {
+        return (new MarcheBolloController($twig))->index($request, $response);
+    });
+    $app->post('/pagamenti/marche-bollo/{id:[0-9]+}/verifica', function(Request $request, Response $response, array $args) use ($twig): Response {
+        return (new MarcheBolloController($twig))->verifica($request, $response, $args);
+    });
+    $app->get('/pagamenti/marche-bollo/{id:[0-9]+}/ricevuta', function(Request $request, Response $response, array $args) use ($twig): Response {
+        return (new MarcheBolloController($twig))->ricevuta($request, $response, $args);
     });
 
     // Report ragioneria (sezione Pagamenti)

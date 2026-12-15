@@ -1981,152 +1981,169 @@ if (!function_exists('frontoffice_is_ebollo_v2_enabled')) {
     }
 }
 
-if (!function_exists('frontoffice_start_ebollo_checkout')) {
+if (!function_exists('frontoffice_process_bollo_v2_request')) {
     /**
-     * Avvia il checkout @e.bollo per una singola pendenza BOLLOT.
-     * Ritorna ['success'=>bool,'location'=>string,'status'=>int,'message'=>string].
+     * Marca da bollo @e.bollo 2.0: una marca per documento, nessuna pendenza GovPay. Valida il
+     * form, calcola l'impronta e chiede al backoffice di creare la posizione su pagoPA; in caso
+     * di successo redirect 302 al checkout pagoPA (Post/Redirect/Get: un reload non ricrea).
+     * Ritorna il contesto del template solo in caso di errore.
      */
-    function frontoffice_start_ebollo_checkout(
-        array $detail,
-        string $idPendenza,
-        string $idDominio,
-        string $okUrl,
-        string $cancelUrl,
-        string $errorUrl,
-        string $fallbackEmail,
-        string $flow
-    ): array {
-        if (frontoffice_env_value('PAGOPA_EBOLLO_ENABLED', '0') !== '1') {
-            Logger::getInstance()->warning('Configurazione @e.bollo incompleta', ['flow' => $flow]);
-            return [
-                'success' => false,
-                'status'  => 503,
-                'message' => 'Configurazione @e.bollo non completa. Contatta l\'amministratore.',
-            ];
+    function frontoffice_process_bollo_v2_request(array $data, array $files): array
+    {
+        $context = ['form_data' => $data, 'ebollo_v2' => true];
+        $errors = [];
+
+        $provincia = strtoupper(preg_replace('/[^A-Za-z]/', '', trim((string)($data['provinciaResidenza'] ?? ''))));
+        if ($provincia === '') {
+            $errors[] = 'La provincia di residenza è obbligatoria.';
+        } elseif (strlen($provincia) !== 2) {
+            $errors[] = 'La provincia di residenza deve essere di 2 lettere (es. PE, RM).';
         }
 
-        $voci = is_array($detail['voci'] ?? null) ? $detail['voci'] : [];
-        $firstVoce = [];
-        foreach ($voci as $voce) {
-            if (!is_array($voce)) {
-                continue;
+        $payerRaw = is_array($data['soggettoPagatore'] ?? null) ? $data['soggettoPagatore'] : [];
+        $payerType = strtoupper((string)($payerRaw['tipo'] ?? 'F'));
+        if (!in_array($payerType, ['F', 'G'], true)) {
+            $payerType = 'F';
+        }
+        $ident = strtoupper(preg_replace('/\s+/', '', trim((string)($payerRaw['identificativo'] ?? ''))));
+        if ($payerType === 'G') {
+            $ident = preg_replace('/^IT/', '', $ident);
+        }
+        $surname = trim((string)($payerRaw['anagrafica'] ?? ''));
+        $name    = trim((string)($payerRaw['nome'] ?? ''));
+        if ($ident === '') {
+            $errors[] = $payerType === 'G' ? 'La partita IVA è obbligatoria.' : 'Il codice fiscale è obbligatorio.';
+        } elseif ($payerType === 'F') {
+            $validation = ValidationService::validateCodiceFiscale($ident, $name, $surname);
+            if (!$validation['format_ok'] || !$validation['check_ok'] || !$validation['valid']) {
+                $errors[] = $validation['message'] ?? 'Codice fiscale non valido.';
             }
-            $tipoBollo = trim((string)($voce['tipoBollo'] ?? $voce['tipo_bollo'] ?? ''));
-            if ($tipoBollo !== '') {
-                $firstVoce = $voce;
-                break;
+        } else {
+            $validation = ValidationService::validatePartitaIva($ident);
+            if (!$validation['valid']) {
+                $errors[] = $validation['message'] ?? 'Partita IVA non valida.';
+            }
+        }
+        if ($surname === '') {
+            $errors[] = $payerType === 'G' ? 'La ragione sociale è obbligatoria.' : 'Il cognome è obbligatorio.';
+        }
+        if ($payerType === 'F' && $name === '') {
+            $errors[] = 'Il nome è obbligatorio per le persone fisiche.';
+        }
+        $email = trim((string)($payerRaw['email'] ?? ''));
+        if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            $errors[] = 'Inserisci un indirizzo email valido.';
+        }
+
+        // Un solo documento: l'API v2 accetta una marca per richiesta.
+        $documentiRaw = is_array($data['documenti'] ?? null) ? array_values($data['documenti']) : [];
+        $titoli = array_values(array_filter(array_map(static fn ($t): string => trim((string)$t), $documentiRaw), static fn (string $t): bool => $t !== ''));
+        if (count($titoli) === 0) {
+            $errors[] = 'Inserisci la descrizione del documento da bollare.';
+        } elseif (count($titoli) > 1) {
+            $errors[] = 'Puoi bollare un solo documento per pagamento.';
+        } elseif (mb_strlen($titoli[0]) > 200) {
+            $errors[] = 'La descrizione del documento è troppo lunga (massimo 200 caratteri).';
+        }
+
+        $fileContent = null;
+        $filesRaw = is_array($files['file_bollo'] ?? null) ? $files['file_bollo'] : [];
+        $tmpName = $filesRaw['tmp_name'][0] ?? null;
+        $fileErr = (int)($filesRaw['error'][0] ?? UPLOAD_ERR_NO_FILE);
+        if ($fileErr === UPLOAD_ERR_INI_SIZE || $fileErr === UPLOAD_ERR_FORM_SIZE
+            || ($fileErr === UPLOAD_ERR_OK && (int)($filesRaw['size'][0] ?? 0) > 10 * 1024 * 1024)) {
+            $errors[] = 'Il file allegato supera la dimensione massima di 10 MB.';
+        } elseif ($fileErr === UPLOAD_ERR_OK && is_string($tmpName) && $tmpName !== '' && is_uploaded_file($tmpName)) {
+            // Solo per l'impronta: il file non viene salvato ne' registrato.
+            $fc = @file_get_contents($tmpName);
+            if ($fc !== false && $fc !== '') {
+                $fileContent = $fc;
             }
         }
 
-        $province = strtoupper(trim((string)($firstVoce['provinciaResidenza'] ?? '')));
-        $province = preg_replace('/[^A-Z]/', '', $province);
-        if (!is_string($province) || strlen($province) !== 2) {
-            return [
-                'success' => false,
-                'status' => 422,
-                'message' => 'Dati marca da bollo incompleti: provincia di residenza non valida.',
-            ];
+        if (empty($data['privacy'])) {
+            $errors[] = "Devi accettare l'informativa privacy per proseguire.";
         }
 
-        $documentHash = trim((string)($firstVoce['hashDocumento'] ?? ''));
-        if ($documentHash !== '' && strlen($documentHash) !== 44) {
-            $documentHash = '';
+        if ($errors) {
+            $context['form_errors'] = $errors;
+            return $context;
         }
 
-        $payer = is_array($detail['soggettoPagatore'] ?? null) ? $detail['soggettoPagatore'] : [];
-        $fiscalCode = strtoupper(preg_replace('/\s+/', '', trim((string)($payer['identificativo'] ?? $payer['codiceFiscale'] ?? $payer['fiscalNumber'] ?? ''))));
-        if ($fiscalCode === '') {
-            return [
-                'success' => false,
-                'status' => 422,
-                'message' => 'Dati marca da bollo incompleti: codice fiscale/partita IVA mancante.',
-            ];
-        }
-
-        $email = trim((string)($payer['email'] ?? ''));
-        if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
-            $email = trim($fallbackEmail);
-        }
-        if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
-            return [
-                'success' => false,
-                'status' => 422,
-                'message' => 'Dati marca da bollo incompleti: email del pagatore non valida.',
-            ];
-        }
-
-        $anagrafica = trim((string)($payer['anagrafica'] ?? ''));
-        $nomeRaw = trim((string)($payer['nome'] ?? ''));
-        $parts = preg_split('/\s+/', trim($anagrafica));
-        if (!is_array($parts)) {
-            $parts = [];
-        }
-        $firstName = $nomeRaw !== '' ? $nomeRaw : trim((string)($parts[0] ?? ''));
-        $lastName = '';
-        if (count($parts) > 1) {
-            $lastName = trim((string)implode(' ', array_slice($parts, 1)));
-        } elseif ($anagrafica !== '') {
-            $lastName = $anagrafica;
-        }
-        if ($firstName === '') {
-            $firstName = 'SOGGETTO';
-        }
-        if ($lastName === '') {
-            $lastName = 'PAGATORE';
-        }
-
-        $amountCents = frontoffice_amount_to_cents(is_numeric($detail['importo'] ?? null) ? (float)$detail['importo'] : 0.0);
-        if ($amountCents <= 0) {
-            return [
-                'success' => false,
-                'status' => 422,
-                'message' => 'Importo marca da bollo non valido.',
-            ];
-        }
-
-        $paymentNotice = [
-            'firstName' => mb_substr($firstName, 0, 140),
-            'lastName' => mb_substr($lastName, 0, 140),
-            'fiscalCode' => $fiscalCode,
-            'email' => $email,
-            'amount' => $amountCents,
-            'province' => $province,
-        ];
-        if ($documentHash !== '') {
-            $paymentNotice['documentHash'] = $documentHash;
-        }
-
-        // Delega al backoffice sidecar — le credenziali @e.bollo restano nel backoffice
-        $apiResult = frontoffice_backoffice_api('POST', '/api/frontoffice/bollo/ebollo-checkout', [
-            'idDominio'      => $idDominio,
-            'paymentNotices' => [$paymentNotice],
-            'returnUrls'     => [
-                'successUrl' => $okUrl,
-                'cancelUrl'  => $cancelUrl,
-                'errorUrl'   => $errorUrl,
-            ],
+        $fullName = $payerType === 'F' ? trim($name . ' ' . $surname) : $surname;
+        $cfSessione = frontoffice_get_logged_user() !== null ? frontoffice_get_logged_user_fiscal_number() : '';
+        $result = frontoffice_backoffice_api('POST', '/api/frontoffice/ebollo/richieste', [
+            'subjectType'  => $payerType,
+            'fiscalCode'   => $ident,
+            'fullName'     => $fullName,
+            'email'        => $email,
+            'titolo'       => $titoli[0],
+            'documentHash' => \App\Services\Ebollo\EbolloV2Payload::documentHash($fileContent, $titoli[0]),
+            'province'     => $provincia,
+            'cfSessione'   => $cfSessione,
         ]);
+        unset($fileContent);
 
-        if (!$apiResult['success']) {
-            Logger::getInstance()->warning('frontoffice_start_ebollo_checkout: errore backoffice sidecar', [
-                'flow' => $flow, 'idPendenza' => $idPendenza, 'message' => $apiResult['message'],
-            ]);
-            return [
-                'success' => false,
-                'status'  => $apiResult['error_status'] ?: 503,
-                'message' => $apiResult['message'] ?: 'Al momento non riusciamo ad avviare il pagamento @e.bollo. Riprova più tardi.',
-            ];
+        $location = trim((string)($result['_raw']['location'] ?? ''));
+        if (!$result['success'] || !\App\Services\Ebollo\PagopaRedirectGuard::isAllowed($location)) {
+            $status = (int)($result['error_status'] ?: 503);
+            if ($status === 429) {
+                http_response_code(429);
+                header('Retry-After: 600');
+            }
+            $context['form_errors'] = [$result['message'] !== '' && in_array($status, [422, 429], true)
+                ? $result['message']
+                : 'Al momento non riusciamo ad avviare il pagamento della marca da bollo. Riprova più tardi.'];
+            return $context;
         }
 
-        $location = trim((string)($apiResult['_raw']['location'] ?? ''));
-        if ($location === '') {
-            return ['success' => false, 'status' => 503, 'message' => '@e.bollo checkout: redirect URL mancante.'];
-        }
+        header('Location: ' . $location, true, 303);
+        exit;
+    }
+}
 
-        Logger::getInstance()->info('Checkout @e.bollo avviato via backoffice sidecar', [
-            'flow' => $flow, 'idPendenza' => $idPendenza,
-        ]);
-        return ['success' => true, 'location' => $location];
+if (!function_exists('frontoffice_ebollo_private_headers')) {
+    /** Header per pagine/risposte con token di link pubblico nell'URL. */
+    function frontoffice_ebollo_private_headers(): void
+    {
+        header('Cache-Control: no-store, max-age=0');
+        header('Referrer-Policy: no-referrer');
+    }
+}
+
+if (!function_exists('frontoffice_ebollo_send_receipt')) {
+    /**
+     * Invia la ricevuta della marca da bollo come allegato. Tipo in allowlist, nome dal NAV,
+     * CSP sandbox: anche un XML/HTML ostile non viene mai eseguito sull'origine del portale.
+     *
+     * @param array<string,mixed> $body {token} oppure {id, cf}
+     */
+    function frontoffice_ebollo_send_receipt(array $body): void
+    {
+        frontoffice_ebollo_private_headers();
+        $result = frontoffice_backoffice_api('POST', '/api/frontoffice/ebollo/ricevuta', $body);
+        $raw = is_array($result['_raw'] ?? null) ? $result['_raw'] : [];
+        $bytes = $result['success'] ? base64_decode((string)($raw['content'] ?? ''), true) : false;
+        if ($bytes === false || $bytes === '') {
+            http_response_code($result['success'] ? 503 : ((int)$result['error_status'] === 404 ? 404 : 503));
+            header('Content-Type: text/plain; charset=UTF-8');
+            echo 'Ricevuta non disponibile.';
+            return;
+        }
+        $type = (string)($raw['type'] ?? '');
+        if (!in_array($type, ['application/pdf', 'application/xml', 'application/octet-stream'], true)) {
+            $type = 'application/octet-stream';
+        }
+        $filename = (string)($raw['filename'] ?? '');
+        if (preg_match('/^marca-bollo-\d{18}\.(pdf|xml|bin)$/', $filename) !== 1) {
+            $filename = 'marca-bollo.bin';
+        }
+        header('Content-Type: ' . $type);
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('X-Content-Type-Options: nosniff');
+        header("Content-Security-Policy: sandbox; default-src 'none'");
+        header('Content-Length: ' . strlen($bytes));
+        echo $bytes;
     }
 }
 
@@ -2179,7 +2196,9 @@ if (!function_exists('frontoffice_start_govpay_checkout')) {
 
 if (!function_exists('frontoffice_resolve_bollo_checkout_url')) {
     /**
-     * Risolve il checkout bollo con priorità: @e.bollo v2 > GovPay > null (passa a pagoPA).
+     * Risolve il checkout di una pendenza GovPay marca da bollo (modalità legacy): GovPay
+     * checkout > null (passa a pagoPA). @e.bollo 2.0 non passa di qui: non crea pendenze GovPay
+     * (frontoffice_process_bollo_v2_request).
      * Ritorna ['location'=>string] su successo, ['error_code'=>int,'error_msg'=>string] su errore,
      * oppure ['skip'=>true] se nessun checkout bollo è configurato.
      */
@@ -2196,14 +2215,6 @@ if (!function_exists('frontoffice_resolve_bollo_checkout_url')) {
     ): array {
         if (!frontoffice_is_bollo_detail($detail)) {
             return ['skip' => true];
-        }
-
-        if (frontoffice_is_ebollo_v2_enabled()) {
-            $r = frontoffice_start_ebollo_checkout($detail, $idPendenza, $idDominio, $okUrl, $cancelUrl, $errorUrl, $emailNotice, $flow);
-            if (!($r['success'] ?? false)) {
-                return ['error_code' => (int)($r['status'] ?? 503), 'error_msg' => (string)($r['message'] ?? 'Al momento non riusciamo ad avviare il pagamento. Riprova più tardi.')];
-            }
-            return ['location' => (string)$r['location']];
         }
 
         // Tenta GovPay checkout senza dipendenza da cache env.
@@ -3559,16 +3570,19 @@ $routes = [
     },
     '/pagamento-bollo' => static function () use ($method): array {
         $defaultYear = (int) date('Y');
+        $ebolloV2 = frontoffice_is_ebollo_v2_enabled();
 
         if ($method === 'POST') {
-            $result = frontoffice_process_bollo_request($_POST, $_FILES);
+            $result = $ebolloV2
+                ? frontoffice_process_bollo_v2_request($_POST, $_FILES)
+                : frontoffice_process_bollo_request($_POST, $_FILES);
             return [
                 'template' => 'pagamenti/bollo.html.twig',
-                'context'  => array_merge(['default_year' => $defaultYear], $result),
+                'context'  => array_merge(['default_year' => $defaultYear, 'ebollo_v2' => $ebolloV2], $result),
             ];
         }
 
-        $baseContext = ['default_year' => $defaultYear, 'form_data' => []];
+        $baseContext = ['default_year' => $defaultYear, 'form_data' => [], 'ebollo_v2' => $ebolloV2];
 
         // Precompila con dati SPID/CIE se loggato
         $loggedUser = frontoffice_get_logged_user();
@@ -3830,11 +3844,25 @@ $routes = [
             }
         }
 
+        // Marche da bollo @e.bollo 2.0 (non sono pendenze GovPay): elenco per CF, best-effort.
+        $marcheBollo = [];
+        $elenco = frontoffice_backoffice_api('POST', '/api/frontoffice/ebollo/elenco', ['cf' => $codiceFiscale]);
+        if ($elenco['success'] && is_array($elenco['_raw']['richieste'] ?? null)) {
+            foreach ($elenco['_raw']['richieste'] as $mb) {
+                if (!is_array($mb)) {
+                    continue;
+                }
+                $mb['ricevuta_url'] = !empty($mb['has_ricevuta']) ? '/bollo/ricevuta?id=' . (int)($mb['id'] ?? 0) : null;
+                $marcheBollo[] = $mb;
+            }
+        }
+
         return [
             'template' => 'pendenze/index.html.twig',
             'context' => [
                 'profile' => $user,
                 'codice_fiscale' => $codiceFiscale,
+                'marche_bollo' => $marcheBollo,
                 'pendenze' => $rows,
                 'tipologie' => $tipologie,
                 'filters' => [
@@ -3921,6 +3949,38 @@ $routes = [
                     ];
                 })(),
 
+            ],
+        ];
+    },
+
+    '/bollo/esito' => static function (): array {
+        frontoffice_ebollo_private_headers();
+        $token = (string)($_GET['t'] ?? '');
+        $ritorno = (string)($_GET['r'] ?? '');
+        if (!in_array($ritorno, ['ok', 'waiting', 'cancel', 'error'], true)) {
+            $ritorno = '';
+        }
+        if (preg_match('/^[a-f0-9]{64}$/', $token) !== 1
+            || !frontoffice_rate_limit_check('ip:' . frontoffice_client_ip() . ':bollo-esito', 30, 60)) {
+            http_response_code(404);
+            return ['template' => 'errors/404.html.twig', 'context' => ['requested_path' => '/bollo/esito']];
+        }
+        $result = frontoffice_backoffice_api('POST', '/api/frontoffice/ebollo/stato', ['token' => $token]);
+        if (!$result['success']) {
+            $status = (int)$result['error_status'] === 404 ? 404 : 503;
+            http_response_code($status);
+            return $status === 404
+                ? ['template' => 'errors/404.html.twig', 'context' => ['requested_path' => '/bollo/esito']]
+                : ['template' => 'errors/503.html.twig', 'context' => ['message' => 'Al momento non riusciamo a verificare il pagamento. Riprova più tardi.']];
+        }
+        $richiesta = is_array($result['_raw']['richiesta'] ?? null) ? $result['_raw']['richiesta'] : [];
+        return [
+            'template' => 'pagamenti/bollo-esito.html.twig',
+            'context' => [
+                'richiesta' => $richiesta,
+                'ritorno' => $ritorno,
+                'ricevuta_url' => !empty($richiesta['has_ricevuta']) ? '/bollo/ricevuta?t=' . $token : null,
+                'aggiorna_url' => '/bollo/esito?t=' . $token,
             ],
         ];
     },
@@ -4015,6 +4075,34 @@ if ($method === 'GET' && preg_match('#^/avvisi/([^/]+)/([^/]+)$#', $normalizedPa
         return;
     }
     frontoffice_stream_avviso_pdf(rawurldecode($match[1]), rawurldecode($match[2]));
+    return;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Route: GET /bollo/ricevuta — ricevuta marca da bollo @e.bollo 2.0
+//   ?t=<token>  link pubblico di esito (token di 64 hex, solo hash in DB)
+//   ?id=<n>     area personale: solo utente loggato, richiesta del suo CF (verificato nel backoffice)
+// ─────────────────────────────────────────────────────────────────────────────
+if ($method === 'GET' && $normalizedPath === '/bollo/ricevuta') {
+    if (!frontoffice_rate_limit_check('ip:' . frontoffice_client_ip() . ':bollo-ricevuta', 20, 60)) {
+        http_response_code(429);
+        header('Retry-After: 60');
+        echo 'Troppi tentativi. Riprova tra un minuto.';
+        return;
+    }
+    $token = (string)($_GET['t'] ?? '');
+    $id = (string)($_GET['id'] ?? '');
+    if (preg_match('/^[a-f0-9]{64}$/', $token) === 1) {
+        frontoffice_ebollo_send_receipt(['token' => $token]);
+        return;
+    }
+    $cfUtente = frontoffice_get_logged_user() !== null ? frontoffice_get_logged_user_fiscal_number() : '';
+    if (preg_match('/^\d{1,18}$/', $id) === 1 && $cfUtente !== '') {
+        frontoffice_ebollo_send_receipt(['id' => (int)$id, 'cf' => $cfUtente]);
+        return;
+    }
+    http_response_code(404);
+    echo 'Ricevuta non disponibile.';
     return;
 }
 

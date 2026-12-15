@@ -1,0 +1,97 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ 'Marca da Bollo Telematica'|trans }} - {{ app_entity.name }}{% endblock %}
+
+{% block content %}
+{% set stato = richiesta.stato|default('') %}
+<div class="page-head">
+  <div class="container">
+    <div class="crumbs">
+      <a href="/">{{ 'Home'|trans }}</a>
+      <span class="sep">/</span>
+      <a href="/pagamento-bollo">{{ 'Marca da Bollo Telematica'|trans }}</a>
+      <span class="sep">/</span>
+      <span class="current">{{ 'Esito'|trans }}</span>
+    </div>
+    <h1>{{ 'Marca da Bollo Telematica'|trans }}</h1>
+  </div>
+</div>
+
+<section class="block">
+  <div class="container">
+    <div style="max-width:720px;">
+
+      {% if stato == 'PAGATA' %}
+        <div class="alert alert-success" style="margin-bottom:var(--sp-4);" role="status">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="alert-icon" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+          <div><strong>{{ 'Pagamento completato.'|trans }}</strong> {{ 'Scarica la marca da bollo digitale e conservala insieme al documento.'|trans }}</div>
+        </div>
+      {% elseif stato == 'IN_ATTESA' and ritorno == 'cancel' %}
+        <div class="alert alert-warning" style="margin-bottom:var(--sp-4);" role="status">
+          <div><strong>{{ 'Pagamento annullato.'|trans }}</strong> {{ 'Non è stato addebitato nulla. Puoi richiedere una nuova marca da bollo quando vuoi.'|trans }}</div>
+        </div>
+      {% elseif stato == 'IN_ATTESA' and ritorno == 'error' %}
+        <div class="alert alert-danger" style="margin-bottom:var(--sp-4);" role="status">
+          <div><strong>{{ 'Il pagamento non è andato a buon fine.'|trans }}</strong> {{ 'Se ti è stato comunque addebitato, la marca comparirà qui appena pagoPA conferma il pagamento.'|trans }}</div>
+        </div>
+      {% elseif stato == 'IN_ATTESA' %}
+        <div class="alert alert-info" style="margin-bottom:var(--sp-4);" role="status">
+          <div><strong>{{ 'Pagamento in verifica.'|trans }}</strong> {{ 'La conferma di pagoPA può richiedere qualche minuto. Aggiorna la pagina più tardi: questo link resta valido.'|trans }}</div>
+        </div>
+      {% elseif stato == 'SCADUTA' %}
+        <div class="alert alert-warning" style="margin-bottom:var(--sp-4);" role="status">
+          <div><strong>{{ 'Richiesta scaduta.'|trans }}</strong> {{ 'Il pagamento non risulta effettuato. Se hai già pagato aggiorna la pagina, altrimenti richiedi una nuova marca da bollo.'|trans }}</div>
+        </div>
+      {% else %}
+        <div class="alert alert-danger" style="margin-bottom:var(--sp-4);" role="status">
+          <div><strong>{{ 'Non è stato possibile avviare il pagamento.'|trans }}</strong> {{ 'Richiedi una nuova marca da bollo o contatta l\'assistenza.'|trans }}</div>
+        </div>
+      {% endif %}
+
+      <div class="avviso-card">
+        <div class="avviso-header">
+          <div class="from">
+            {{ 'Ente'|trans }}
+            <strong>{{ app_entity.name }}</strong>
+          </div>
+        </div>
+        <div class="avviso-body">
+          <div class="avviso-row">
+            <div class="k">{{ 'Documento'|trans }}</div>
+            <div class="v">{{ richiesta.documento_titolo|default('—') }}</div>
+          </div>
+          {% if richiesta.nav|default('') %}
+          <div class="avviso-row">
+            <div class="k">{{ 'Codice avviso'|trans }}</div>
+            <div class="v mono">{{ richiesta.nav }}</div>
+          </div>
+          {% endif %}
+          <div class="avviso-row">
+            <div class="k">{{ 'Importo'|trans }}</div>
+            <div class="v amount">€&nbsp;{{ richiesta.importo|default(16)|number_format(2, ',', '.') }}</div>
+          </div>
+          {% if richiesta.pagata_at|default('') %}
+          <div class="avviso-row">
+            <div class="k">{{ 'Pagata il'|trans }}</div>
+            <div class="v">{{ richiesta.pagata_at|date('d/m/Y H:i') }}</div>
+          </div>
+          {% endif %}
+        </div>
+        <div class="avviso-actions">
+          {% if ricevuta_url %}
+            <a class="btn btn-primary" href="{{ ricevuta_url }}" rel="noopener">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
+              {{ 'Scarica marca da bollo'|trans }}
+            </a>
+          {% elseif stato in ['IN_ATTESA', 'SCADUTA'] %}
+            <a class="btn btn-outline" href="{{ aggiorna_url }}">{{ 'Aggiorna stato'|trans }}</a>
+          {% endif %}
+          <a class="btn btn-ghost" href="/pagamento-bollo">{{ 'Nuova marca da bollo'|trans }}</a>
+        </div>
+      </div>
+
+      <p class="hint" style="margin-top:var(--sp-4);">{{ 'Conserva questo indirizzo: permette di tornare a questa pagina e scaricare la marca da bollo. Se accedi con il tuo profilo la trovi anche nell\'area personale.'|trans }}</p>
+    </div>
+  </div>
+</section>
+{% endblock %}

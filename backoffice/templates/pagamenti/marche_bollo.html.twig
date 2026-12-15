@@ -1,0 +1,118 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Marche da bollo (@e.bollo){% endblock %}
+
+{% block content %}
+  <div class="bo-page-head d-flex flex-column flex-md-row align-items-md-center justify-content-md-between gap-2 mb-4">
+    <div>
+      <h1 class="h4 mb-1"><i class="fas fa-stamp me-2 text-primary"></i>Marche da bollo (@e.bollo 2.0)</h1>
+      <p class="text-muted mb-0">Richieste dal frontoffice con posizione creata da pagoPA (pagopa-mbd-service v2), non presenti in GovPay.</p>
+    </div>
+  </div>
+
+  {% if not v2_attivo %}
+    <div class="alert alert-info" role="alert">La modalità @e.bollo 2.0 non è attiva (Impostazioni → API esterne → @e.bollo): il frontoffice non crea nuove richieste. Le richieste già create continuano a essere verificate.</div>
+  {% endif %}
+  {% if config_error %}
+    <div class="alert alert-warning" role="alert">{{ config_error }}</div>
+  {% endif %}
+  {% if error %}
+    <div class="alert alert-danger" role="alert">{{ error }}</div>
+  {% endif %}
+
+  <form method="get" action="/pagamenti/marche-bollo" class="card shadow-sm mb-4">
+    <div class="card-body">
+      <div class="row g-3 align-items-end">
+        <div class="col-12 col-md-3">
+          <label for="mb-stato" class="form-label small mb-1">Stato</label>
+          <select class="form-select" id="mb-stato" name="stato">
+            <option value="">Tutti</option>
+            {% for s in stati %}
+              <option value="{{ s }}" {{ filters.stato == s ? 'selected' : '' }}>{{ s }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-12 col-md-4">
+          <label for="mb-cf" class="form-label small mb-1">Codice fiscale / P.IVA debitore</label>
+          <input type="text" class="form-control font-monospace" id="mb-cf" name="cf" value="{{ filters.cf }}" maxlength="16" autocomplete="off">
+        </div>
+        <div class="col-12 col-md-3">
+          <label for="mb-nav" class="form-label small mb-1">Codice avviso (NAV)</label>
+          <input type="text" class="form-control font-monospace" id="mb-nav" name="nav" value="{{ filters.nav }}" maxlength="24" autocomplete="off">
+        </div>
+        <div class="col-12 col-md-2 d-flex gap-2">
+          <button type="submit" class="btn btn-primary"><i class="fas fa-search me-1" aria-hidden="true"></i>Cerca</button>
+          <a href="/pagamenti/marche-bollo" class="btn btn-outline-secondary">Azzera</a>
+        </div>
+      </div>
+    </div>
+  </form>
+
+  <div class="card shadow-sm">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center">
+      <span class="fw-semibold">Richieste</span>
+      <span class="text-muted small">{{ total }} risultati</span>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle mb-0">
+        <thead>
+          <tr>
+            <th>Creata</th>
+            <th>Documento</th>
+            <th>Debitore</th>
+            <th>NAV</th>
+            <th>Stato</th>
+            <th>Ultima verifica</th>
+            <th class="text-end">Azioni</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in rows %}
+            {% set badge = r.stato == 'PAGATA' ? 'success' : (r.stato == 'IN_ATTESA' ? 'warning' : (r.stato == 'ERRORE' ? 'danger' : 'secondary')) %}
+            <tr>
+              <td class="text-nowrap small">{{ r.created_at|date('d/m/Y H:i') }}</td>
+              <td>
+                {{ r.documento_titolo }}
+                {% if not r.cf_sessione %}<div class="small text-muted">senza login</div>{% endif %}
+              </td>
+              <td>
+                <span class="font-monospace small">{{ r.cf_debitore }}</span>
+                {% if r.nominativo %}<div class="small">{{ r.nominativo }}</div>{% endif %}
+                {% if r.dati_rimossi_at %}<div class="small text-muted">dati personali rimossi</div>{% endif %}
+              </td>
+              <td class="font-monospace small">{{ r.nav|default('—') }}</td>
+              <td>
+                <span class="badge text-bg-{{ badge }}">{{ r.stato }}</span>
+                {% if r.pagata_at %}<div class="small text-muted">{{ r.pagata_at|date('d/m/Y H:i') }}</div>{% endif %}
+                {% if r.errore and r.stato != 'PAGATA' %}<div class="small text-danger">{{ r.errore }}</div>{% endif %}
+              </td>
+              <td class="small text-nowrap">{{ r.ultimo_controllo_at ? r.ultimo_controllo_at|date('d/m/Y H:i') : '—' }}</td>
+              <td class="text-end text-nowrap">
+                {% if r.stato == 'PAGATA' and r.has_ricevuta %}
+                  <a class="btn btn-sm btn-outline-primary" href="/pagamenti/marche-bollo/{{ r.id }}/ricevuta" title="Scarica ricevuta"><i class="fas fa-download" aria-hidden="true"></i><span class="visually-hidden">Scarica ricevuta</span></a>
+                {% endif %}
+                {% if r.nav and r.stato in ['IN_ATTESA', 'SCADUTA', 'ERRORE'] %}
+                  <form method="post" action="/pagamenti/marche-bollo/{{ r.id }}/verifica" class="d-inline">
+                    <button type="submit" class="btn btn-sm btn-outline-secondary" title="Verifica pagamento su pagoPA"><i class="fas fa-rotate" aria-hidden="true"></i><span class="visually-hidden">Verifica pagamento</span></button>
+                  </form>
+                {% endif %}
+              </td>
+            </tr>
+          {% else %}
+            <tr><td colspan="7" class="text-center text-muted py-4">Nessuna richiesta.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if pages > 1 %}
+      {% set qs = 'stato=' ~ filters.stato|url_encode ~ '&cf=' ~ filters.cf|url_encode ~ '&nav=' ~ filters.nav|url_encode %}
+      <div class="card-footer bg-white d-flex justify-content-between align-items-center">
+        <span class="small text-muted">Pagina {{ page }} di {{ pages }}</span>
+        <div class="d-flex gap-2">
+          {% if page > 1 %}<a class="btn btn-sm btn-outline-secondary" href="?{{ qs }}&page={{ page - 1 }}">Precedente</a>{% endif %}
+          {% if page < pages %}<a class="btn btn-sm btn-outline-secondary" href="?{{ qs }}&page={{ page + 1 }}">Successiva</a>{% endif %}
+        </div>
+      </div>
+    {% endif %}
+  </div>
+{% endblock %}
