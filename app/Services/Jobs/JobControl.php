@@ -31,6 +31,7 @@ final class JobControl
         'vocab',
         'govpay-debitore',
         'rendicontazione-govpay',
+        'ebollo',
     ];
 
     public const LOG_RUNS = 20;

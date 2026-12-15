@@ -25,7 +25,7 @@ final class LazyJobTest extends TestCase
 
         self::assertSame([
             'ragioneria', 'biz', 'tefa', 'mapping', 'mapping-discovery', 'vocab',
-            'govpay-debitore', 'rendicontazione-govpay', 'pendenze-massive',
+            'govpay-debitore', 'rendicontazione-govpay', 'pendenze-massive', 'ebollo',
         ], $reg->names());
         self::assertSame(JobCatalog::NAMES, $reg->names());
         // get() non costruisce nulla (nessun DB/settings): il lavoro reale nasce al primo batch

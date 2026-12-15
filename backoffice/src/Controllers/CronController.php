@@ -65,6 +65,11 @@ class CronController
             'description' => 'Instrada le pendenze GovPay dei flussi non rendicontati (smarcatura automatica, manuale operatore, o handoff Geri/Dilazione via bridge legacy) e invia i digest mail.',
             'icon'        => 'fa-scale-balanced',
         ],
+        'ebollo' => [
+            'label'       => '@e.bollo: verifica pagamenti',
+            'description' => 'Verifica su pagoPA (pagopa-mbd-service v2) il pagamento delle marche da bollo in attesa e salva la ricevuta; segna come scadute le richieste oltre la validità e rimuove i dati personali oltre il periodo di conservazione.',
+            'icon'        => 'fa-stamp',
+        ],
     ];
 
     private ?JobControl $control;

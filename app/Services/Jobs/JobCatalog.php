@@ -11,6 +11,7 @@ use App\Auth\UserRepository;
 use App\Config\SettingsRepository;
 use App\Controllers\PendenzeController;
 use App\Database\BizRepository;
+use App\Database\EbolloRichiesteRepository;
 use App\Database\DbalConnectionFactory;
 use App\Database\FlussiRendicontazioniRepository;
 use App\Database\MappingPendenzeRepository;
@@ -19,6 +20,7 @@ use App\Database\RendicontazioneRepository;
 use App\Database\TefaRepository;
 use App\Database\UserGroupRepository;
 use App\Services\BizScannerService;
+use App\Services\Ebollo\EbolloService;
 use App\Services\GovPayClientFactory;
 use App\Services\GovPayDebitoreService;
 use App\Services\LegacyRendicontazioneBridgeClient;
@@ -48,6 +50,7 @@ final class JobCatalog
         'govpay-debitore',
         'rendicontazione-govpay',
         'pendenze-massive',
+        'ebollo',
     ];
 
     private const EMPTY_QUEUE = 900;
@@ -182,6 +185,17 @@ final class JobCatalog
         $r->register(MassiveEnqueueJob::NAME, MassiveEnqueueJob::IDLE_SECONDS, static function (): PeriodicJob {
             $dbal = DbalConnectionFactory::get();
             return new MassiveEnqueueJob($dbal, WorkerKernel::createMassiveTransport($dbal));
+        });
+
+        // Gate solo sulla configurazione del client, non su ebollo_mode: i NAV gia' creati in v2
+        // restano pagabili anche se si torna a legacy e vanno verificati comunque.
+        $r->register(EbolloVerificaJob::NAME, self::EMPTY_QUEUE, static function (): PeriodicJob {
+            $configError = EbolloService::configError();
+            if ($configError !== null) {
+                return new IdleJob(EbolloVerificaJob::NAME, self::EMPTY_QUEUE, '@e.bollo 2.0 non configurato: ' . $configError);
+            }
+            $repo = new EbolloRichiesteRepository();
+            return new EbolloVerificaJob($repo, new EbolloService($repo));
         });
 
         return $r;
