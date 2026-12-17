@@ -519,6 +519,11 @@ return function (App $app, Twig $twig): void {
         return $controller->showDetail($request, $response, $args);
     });
 
+    $app->get('/pendenze/{idPendenza}/promemoria-bollo', function(Request $request, Response $response, array $args) use ($twig): Response {
+        $controller = new PendenzeController($twig);
+        return $controller->promemoriaBollo($request, $response, $args);
+    });
+
     $app->get('/pendenze/modifica/{idPendenza}', function(Request $request, Response $response, array $args) use ($twig): Response {
         $controller = new PendenzeController($twig);
         return $controller->showEdit($request, $response, $args);
