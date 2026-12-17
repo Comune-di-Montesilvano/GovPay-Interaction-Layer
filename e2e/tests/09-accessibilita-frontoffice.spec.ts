@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect, isolate } from './support/test';
 import { analizza } from './support/axe';
-import { CF_CITTADINO, FRONTOFFICE, ID_DOMINIO, OIDC } from './support/env';
+import { CF_CITTADINO, FRONTOFFICE, OIDC } from './support/env';
 import { pendenze } from './support/fake';
 
 // Accessibilita' del frontoffice oltre le pagine d'ingresso (07): pagine raggiunte con azioni
@@ -52,13 +52,6 @@ test('axe frontoffice marca da bollo', async ({ page }, testInfo) => {
   const res = await page.goto(`${FRONTOFFICE}/pagamento-bollo`);
   expect(res?.status()).toBeLessThan(500);
   await analizza(page, testInfo, 'frontoffice marca da bollo');
-});
-
-test('axe frontoffice avviso bollo', async ({ page }, testInfo) => {
-  const q = new URLSearchParams({ iuv: '00000000000000001', ente: ID_DOMINIO, importo: '1600', causale: 'Marca da bollo di prova' });
-  const res = await page.goto(`${FRONTOFFICE}/avviso-bollo?${q}`);
-  expect(res?.status()).toBe(200);
-  await analizza(page, testInfo, 'frontoffice avviso bollo');
 });
 
 for (const [nome, path] of [

@@ -3809,6 +3809,10 @@ class PendenzeController
             }
 
             [$iuvFromResponse, $numeroAvvisoFromResponse] = $this->extractIuvAndNumeroAvviso($pendenza);
+            if ($this->isBolloTipo($this->extractIdTipoFromPendenza($pendenza))) {
+                $_SESSION['flash'][] = ['type' => 'warning', 'text' => 'Marca da bollo: avviso non pagabile presso PSP, nessuna notifica da reinviare.'];
+                return $response->withHeader('Location', $redirect)->withStatus(302);
+            }
             $idDominio = (string)($pendenza['idDominio'] ?? (SettingsRepository::get('entity', 'id_dominio', '')));
             $causale = trim((string)($pendenza['causale'] ?? 'Pendenza PagoPA'));
             $importo = (float)($pendenza['importo'] ?? 0.0);
@@ -4914,6 +4918,70 @@ class PendenzeController
     }
 
     /**
+     * Promemoria stampabile per una marca da bollo (legacy) non pagata: QR code con link firmato
+     * a /link/checkout del frontoffice, che avvia il pagamento dal portale (checkout GovPay).
+     * Mai codice avviso pagoPA standard (PAGOPA|002|...): l'avviso MBT non è pagabile presso PSP
+     * (paGetPayment v1 → PAA_SEMANTICA).
+     */
+    public function promemoriaBollo(Request $request, Response $response, array $args): Response
+    {
+        $idPendenza = trim((string)($args['idPendenza'] ?? ''));
+        $pendenza = $idPendenza !== '' ? $this->fetchPendenzaById($idPendenza) : null;
+        if (!is_array($pendenza) || !$this->isBolloTipo($this->extractIdTipoFromPendenza($pendenza))) {
+            $response->getBody()->write('Marca da bollo non trovata');
+            return $response->withStatus(404);
+        }
+        $stato = strtoupper((string)($pendenza['stato'] ?? ''));
+        if ($stato !== 'NON_ESEGUITA') {
+            $response->getBody()->write('Marca da bollo non pagabile (stato ' . htmlspecialchars($stato, ENT_QUOTES, 'UTF-8') . ')');
+            return $response->withStatus(409);
+        }
+        [$iuv, $numeroAvviso] = $this->extractIuvAndNumeroAvviso($pendenza);
+        $cfDeb = strtoupper(trim((string)($pendenza['soggettoPagatore']['identificativo'] ?? '')));
+        try {
+            $qrString = $this->buildCheckoutStartUrl($this->resolveFrontofficePublicBaseUrl($request), $cfDeb, (string)$iuv, (string)$numeroAvviso);
+        } catch (\RuntimeException $e) {
+            $qrString = '';
+        }
+        if ($qrString === '') {
+            $response->getBody()->write('Link di pagamento non disponibile: verifica URL pubblico frontoffice e chiave di firma.');
+            return $response->withStatus(503);
+        }
+        $importo = (float)($pendenza['importo'] ?? 0);
+        $scadenza = '';
+        $rawScadenza = (string)($pendenza['dataScadenza'] ?? '');
+        if (preg_match('/^\d{4}-\d{2}-\d{2}/', $rawScadenza)) {
+            $scadenza = date('d/m/Y', (int)strtotime(substr($rawScadenza, 0, 10)));
+        }
+        $desc = [];
+        foreach ((array)($pendenza['voci'] ?? []) as $v) {
+            $d = is_array($v) ? trim((string)($v['descrizione'] ?? '')) : '';
+            if ($d !== '') {
+                $desc[] = mb_substr($d, 0, 200);
+            }
+        }
+        return $this->twig->render($response, 'pagamenti/promemoria-bollo.html.twig', [
+            'importoEur'   => number_format($importo, 2, ',', '.'),
+            'causale'      => mb_substr(trim((string)($pendenza['causale'] ?? '')), 0, 140),
+            'cfDeb'        => $cfDeb,
+            'scadenza'     => $scadenza,
+            'desc'         => $desc,
+            'qrString'     => $qrString,
+            // buildCheckoutStartUrl firma il link per 30 giorni
+            'scadenzaLink' => date('d/m/Y', time() + 2592000),
+        ]);
+    }
+
+    private function isBolloTipo(string $idTipoPendenza): bool
+    {
+        if ($idTipoPendenza === '') {
+            return false;
+        }
+        $bolloIdTipo = SettingsRepository::get('frontoffice', 'bollo_tipo_pendenza', '') ?: 'BOLLOT';
+        return strcasecmp($idTipoPendenza, (string)$bolloIdTipo) === 0;
+    }
+
+    /**
      * Invia notifiche email e/o App IO dopo la creazione di una pendenza.
      * Estratto da create() per essere riusabile dal frontoffice sidecar.
      * Non scrive in $_SESSION — ritorna un array con gli esiti.
@@ -4931,6 +4999,12 @@ class PendenzeController
         ?Request $request = null
     ): array {
         $result = ['email' => 'skipped', 'app_io' => 'skipped'];
+
+        // Marca da bollo (legacy): avviso non pagabile presso PSP (paGetPayment v1 → PAA_SEMANTICA),
+        // email/App IO con avviso e link PDF fuorvianti. Il cittadino paga subito dal portale.
+        if ($this->isBolloTipo((string)($pendenzaData['idTipoPendenza'] ?? ''))) {
+            return $result;
+        }
 
         $iuv          = (string)($pendenzaData['iuv'] ?? '');
         $numeroAvviso = (string)($pendenzaData['numeroAvviso'] ?? '');

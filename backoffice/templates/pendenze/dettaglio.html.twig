@@ -340,18 +340,9 @@
               </script>
             {% endif %}
         {% endif %}
-      {% if is_bollo and pendenza.numeroAvviso is defined and pendenza.numeroAvviso and id_dominio %}
-        {% set _burl = '/avviso-bollo?iuv=' ~ pendenza.numeroAvviso|url_encode
-            ~ '&ente=' ~ id_dominio|url_encode
-            ~ '&importo=' ~ (pendenza.importo * 100)|round
-            ~ '&causale=' ~ pendenza.causale|default('')|url_encode
-            ~ '&cf=' ~ (pendenza.soggettoPagatore is defined and pendenza.soggettoPagatore.identificativo is defined ? pendenza.soggettoPagatore.identificativo : '')|url_encode
-            ~ '&scadenza=' ~ pendenza.dataScadenza|default('')|url_encode %}
-        {% for v in (pendenza.voci is defined ? pendenza.voci : []) %}
-          {% set _burl = _burl ~ '&desc[]=' ~ v.descrizione|default('')|url_encode %}
-        {% endfor %}
-        <a class="btn btn-outline-info btn-sm" href="{{ _burl }}" target="_blank" rel="noopener">
-          <i class="fas fa-print me-1" aria-hidden="true"></i> Bollettino
+      {% if is_bollo and pendenza and pendenza.stato == 'NON_ESEGUITA' %}
+        <a class="btn btn-outline-info btn-sm" href="/pendenze/{{ idPendenza|url_encode }}/promemoria-bollo" target="_blank" rel="noopener" title="Stampa con QR code che avvia il pagamento dal portale">
+          <i class="fas fa-qrcode me-1" aria-hidden="true"></i> Promemoria con QR
         </a>
       {% endif %}
         {% if pendenza and pendenza.stato == 'NON_ESEGUITA' %}
@@ -926,7 +917,7 @@
                             </td>
                               <td class="text-end">
                                 {% set canaleNotifica = notifica.canale|default('') %}
-                                {% if canResendNotifiche and (canaleNotifica == 'email' or canaleNotifica == 'app_io') %}
+                                {% if canResendNotifiche and not is_bollo and (canaleNotifica == 'email' or canaleNotifica == 'app_io') %}
                                   <form method="post" action="/pendenze/notifiche/reinvia/{{ idPendenza|url_encode }}" class="d-inline">
                                     <input type="hidden" name="canale" value="{{ canaleNotifica }}">
                                     <button type="submit" class="btn btn-outline-primary btn-sm" onclick="return confirm('Confermi il reinvio della notifica su {{ canaleNotifica == 'app_io' ? 'App IO' : 'Email' }}?')">Reinvia</button>
@@ -1023,18 +1014,9 @@
         <h1 class="h4 mb-0"><i class="fas fa-file-invoice-dollar me-2 text-primary" aria-hidden="true"></i>Dettaglio pendenza <span class="text-muted">{{ idPendenza }}</span></h1>
       </div>
       <div class="d-flex flex-wrap align-items-center gap-2">
-      {% if is_bollo and pendenza.numeroAvviso is defined and pendenza.numeroAvviso and id_dominio %}
-        {% set _burl = '/avviso-bollo?iuv=' ~ pendenza.numeroAvviso|url_encode
-            ~ '&ente=' ~ id_dominio|url_encode
-            ~ '&importo=' ~ (pendenza.importo * 100)|round
-            ~ '&causale=' ~ pendenza.causale|default('')|url_encode
-            ~ '&cf=' ~ (pendenza.soggettoPagatore is defined and pendenza.soggettoPagatore.identificativo is defined ? pendenza.soggettoPagatore.identificativo : '')|url_encode
-            ~ '&scadenza=' ~ pendenza.dataScadenza|default('')|url_encode %}
-        {% for v in (pendenza.voci is defined ? pendenza.voci : []) %}
-          {% set _burl = _burl ~ '&desc[]=' ~ v.descrizione|default('')|url_encode %}
-        {% endfor %}
-        <a class="btn btn-outline-info btn-sm" href="{{ _burl }}" target="_blank" rel="noopener">
-          <i class="fas fa-print me-1" aria-hidden="true"></i> Bollettino
+      {% if is_bollo and pendenza and pendenza.stato == 'NON_ESEGUITA' %}
+        <a class="btn btn-outline-info btn-sm" href="/pendenze/{{ idPendenza|url_encode }}/promemoria-bollo" target="_blank" rel="noopener" title="Stampa con QR code che avvia il pagamento dal portale">
+          <i class="fas fa-qrcode me-1" aria-hidden="true"></i> Promemoria con QR
         </a>
       {% endif %}
         {% if pendenza and pendenza.stato == 'NON_ESEGUITA' %}

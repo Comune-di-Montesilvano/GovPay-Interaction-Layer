@@ -113,13 +113,6 @@
               {% endif %}
             </div>
             <div class="avviso-actions">
-              {% if res.download_url %}
-                <a class="btn btn-ghost" href="{{ res.download_url }}" target="_blank" rel="noopener">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>
-                  {{ 'Stampa / PDF'|trans }}
-                </a>
-              {% endif %}
-
               {% if res.checkout_url %}
                 <a class="btn btn-primary" href="{{ res.checkout_url }}" target="_blank" rel="noopener">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m13 3-7 11h5l-1 7 7-11h-5z"/></svg>
@@ -219,7 +212,7 @@
                 <div class="field">
                   <label for="email">{{ 'Email di contatto'|trans }}<span class="required">*</span></label>
                   <input class="input" type="email" id="email" aria-describedby="email-hint" name="soggettoPagatore[email]" value="{{ payer.email|default('') }}" required placeholder="esempio@dominio.it">
-                  <p class="hint" id="email-hint">{{ 'Riceverai qui l\'avviso e la ricevuta con la marca da bollo.'|trans }}</p>
+                  <p class="hint" id="email-hint">{{ 'Riceverai qui la ricevuta con la marca da bollo.'|trans }}</p>
                 </div>
               </div>
 
