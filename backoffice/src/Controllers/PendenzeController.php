@@ -3809,6 +3809,10 @@ class PendenzeController
             }
 
             [$iuvFromResponse, $numeroAvvisoFromResponse] = $this->extractIuvAndNumeroAvviso($pendenza);
+            if ($this->isBolloTipo($this->extractIdTipoFromPendenza($pendenza))) {
+                $_SESSION['flash'][] = ['type' => 'warning', 'text' => 'Marca da bollo: avviso non pagabile presso PSP, nessuna notifica da reinviare.'];
+                return $response->withHeader('Location', $redirect)->withStatus(302);
+            }
             $idDominio = (string)($pendenza['idDominio'] ?? (SettingsRepository::get('entity', 'id_dominio', '')));
             $causale = trim((string)($pendenza['causale'] ?? 'Pendenza PagoPA'));
             $importo = (float)($pendenza['importo'] ?? 0.0);
@@ -4913,6 +4917,15 @@ class PendenzeController
         return array_merge($params, ['sig' => $sig]);
     }
 
+    private function isBolloTipo(string $idTipoPendenza): bool
+    {
+        if ($idTipoPendenza === '') {
+            return false;
+        }
+        $bolloIdTipo = SettingsRepository::get('frontoffice', 'bollo_tipo_pendenza', '') ?: 'BOLLOT';
+        return strcasecmp($idTipoPendenza, (string)$bolloIdTipo) === 0;
+    }
+
     /**
      * Invia notifiche email e/o App IO dopo la creazione di una pendenza.
      * Estratto da create() per essere riusabile dal frontoffice sidecar.
@@ -4931,6 +4944,12 @@ class PendenzeController
         ?Request $request = null
     ): array {
         $result = ['email' => 'skipped', 'app_io' => 'skipped'];
+
+        // Marca da bollo (legacy): avviso non pagabile presso PSP (paGetPayment v1 → PAA_SEMANTICA),
+        // email/App IO con avviso e link PDF fuorvianti. Il cittadino paga subito dal portale.
+        if ($this->isBolloTipo((string)($pendenzaData['idTipoPendenza'] ?? ''))) {
+            return $result;
+        }
 
         $iuv          = (string)($pendenzaData['iuv'] ?? '');
         $numeroAvviso = (string)($pendenzaData['numeroAvviso'] ?? '');

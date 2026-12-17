@@ -971,23 +971,7 @@ if (!function_exists('frontoffice_process_bollo_request')) {
         $idPendenza   = $sendResult['idPendenza'] ?? '';
         $detail       = frontoffice_fetch_pagamenti_detail($idPendenza);
         $numeroAvviso = frontoffice_extract_numero_avviso($sendResult['response'] ?? null, $detail);
-        // MBT: GovPay non genera avvisi PDF per marca da bollo (422 Avviso non disponibile).
-        // Costruiamo l'URL del bollettino HTML stampabile come sostituto.
-        $_descParams = '';
-        foreach ($documenti as $_d) {
-            $_t = mb_substr(trim((string)$_d['titolo']), 0, 200);
-            if ($_t !== '') {
-                $_descParams .= '&desc[]=' . rawurlencode($_t);
-            }
-        }
-        $downloadUrl = '/avviso-bollo?'
-            . 'iuv='       . rawurlencode(preg_replace('/\D/', '', (string)($numeroAvviso ?? '')))
-            . '&ente='     . rawurlencode($idDominio)
-            . '&importo='  . (int)round($importoTotale * 100)
-            . '&causale='  . rawurlencode($causale)
-            . '&cf='       . rawurlencode($ident)
-            . '&scadenza=' . rawurlencode($detail['dataScadenza'] ?? $dataScadenza)
-            . $_descParams;
+        // MBT legacy: nessun avviso stampabile (non pagabile presso PSP), solo checkout dal portale.
 
         // Whitelist per checkout senza login
         if ($idPendenza !== '' && session_status() === PHP_SESSION_ACTIVE) {
@@ -1012,7 +996,7 @@ if (!function_exists('frontoffice_process_bollo_request')) {
             'importo'           => $importoTotale,
             'causale'           => $causale,
             'documenti'         => array_column($documenti, 'titolo'),
-            'download_url'      => $downloadUrl,
+            'download_url'      => null,
             'checkout_url'      => $idPendenza !== ''
                 ? ('/pagamento-spontaneo/checkout?idPendenza=' . rawurlencode($idPendenza) . ($checkoutToken !== '' ? '&t=' . rawurlencode($checkoutToken) : ''))
                 : null,
@@ -1478,28 +1462,12 @@ if (!function_exists('frontoffice_build_avviso_preview')) {
         $state  = strtoupper((string)($pendenza['stato'] ?? ''));
         $importo = $pendenza['importo'] ?? null;
 
-        // Marca da bollo: GovPay non genera PDF avviso (422). Usa template HTML /avviso-bollo.
+        // Marca da bollo (legacy): avviso non pagabile presso PSP, nessun PDF.
         $isBolloPreview = frontoffice_is_bollo_detail($pendenza);
-        $cf = '';
-        if ($isBolloPreview && $numeroAvviso !== '' && $idDominio !== '') {
-            $cf = frontoffice_extract_pendenza_debtor_cf($pendenza);
-            $importoCentsPreview = is_numeric($importo) ? (int)round((float)$importo * 100) : 0;
-            $causalePreview = mb_substr(trim((string)($pendenza['causale'] ?? '')), 0, 140);
-            $scadenzaPreview = trim((string)($pendenza['dataScadenza'] ?? ''));
-            $iuvClean = preg_replace('/\D/', '', $numeroAvviso);
-            $downloadUrl = '/avviso-bollo?' . http_build_query(array_filter([
-                'iuv'      => $iuvClean !== '' ? $iuvClean : null,
-                'ente'     => $idDominio,
-                'importo'  => $importoCentsPreview > 0 ? $importoCentsPreview : null,
-                'causale'  => $causalePreview !== '' ? $causalePreview : null,
-                'cf'       => $cf !== '' ? $cf : null,
-                'scadenza' => $scadenzaPreview !== '' ? $scadenzaPreview : null,
-            ]), '', '&', PHP_QUERY_RFC3986);
-        } else {
+        $downloadUrl = null;
+        if (!$isBolloPreview) {
             // Usa link firmato per evitare enumerazione IUV su /avvisi/ pubblico
-            if (!$isBolloPreview) {
-                $cf = frontoffice_extract_pendenza_debtor_cf($pendenza);
-            }
+            $cf = frontoffice_extract_pendenza_debtor_cf($pendenza);
             $downloadUrl = ($numeroAvviso !== '' && $idDominio !== '' && $cf !== '')
                 ? frontoffice_generate_pdf_link($cf, $numeroAvviso)
                 : null;
@@ -2968,6 +2936,10 @@ $routes = [
             if ($nav === '') {
                 continue;
             }
+            // Marca da bollo (legacy): avviso non pagabile presso PSP, nessun PDF né numero avviso.
+            if (frontoffice_is_bollo_detail($detail)) {
+                continue;
+            }
             if ($numeroAvviso === null) {
                 $numeroAvviso = $nav;
             }
@@ -2975,23 +2947,7 @@ $routes = [
             if ($cf === '') {
                 continue;
             }
-            if (frontoffice_is_bollo_detail($detail)) {
-                $idDomCan     = frontoffice_env_value('ID_DOMINIO', '');
-                $importoCents = (int)round((float)($detail['importo'] ?? 0) * 100);
-                $causale      = mb_substr(trim((string)($detail['causale'] ?? '')), 0, 140);
-                $scadenza     = trim((string)($detail['dataScadenza'] ?? ''));
-                $bolloParams  = http_build_query(array_filter([
-                    'iuv'      => $nav,
-                    'ente'     => $idDomCan,
-                    'importo'  => $importoCents > 0 ? $importoCents : null,
-                    'causale'  => $causale !== '' ? $causale : null,
-                    'cf'       => $cf,
-                    'scadenza' => $scadenza !== '' ? $scadenza : null,
-                ]), '', '&', PHP_QUERY_RFC3986);
-                $pdfItems[] = ['numero_avviso' => $nav, 'pdf_url' => '/avviso-bollo?' . $bolloParams, 'is_bollo' => true];
-            } else {
-                $pdfItems[] = ['numero_avviso' => $nav, 'pdf_url' => frontoffice_generate_pdf_link($cf, $nav), 'is_bollo' => false];
-            }
+            $pdfItems[] = ['numero_avviso' => $nav, 'pdf_url' => frontoffice_generate_pdf_link($cf, $nav), 'is_bollo' => false];
         }
 
         $retryUrl = $idCart !== ''
@@ -3047,6 +3003,10 @@ $routes = [
             if ($nav === '') {
                 continue;
             }
+            // Marca da bollo (legacy): avviso non pagabile presso PSP, nessun PDF né numero avviso.
+            if (frontoffice_is_bollo_detail($detail)) {
+                continue;
+            }
             if ($numeroAvviso === null) {
                 $numeroAvviso = $nav;
             }
@@ -3054,23 +3014,7 @@ $routes = [
             if ($cf === '') {
                 continue;
             }
-            if (frontoffice_is_bollo_detail($detail)) {
-                $idDomErr     = frontoffice_env_value('ID_DOMINIO', '');
-                $importoCents = (int)round((float)($detail['importo'] ?? 0) * 100);
-                $causale      = mb_substr(trim((string)($detail['causale'] ?? '')), 0, 140);
-                $scadenza     = trim((string)($detail['dataScadenza'] ?? ''));
-                $bolloParams  = http_build_query(array_filter([
-                    'iuv'      => $nav,
-                    'ente'     => $idDomErr,
-                    'importo'  => $importoCents > 0 ? $importoCents : null,
-                    'causale'  => $causale !== '' ? $causale : null,
-                    'cf'       => $cf,
-                    'scadenza' => $scadenza !== '' ? $scadenza : null,
-                ]), '', '&', PHP_QUERY_RFC3986);
-                $pdfItems[] = ['numero_avviso' => $nav, 'pdf_url' => '/avviso-bollo?' . $bolloParams, 'is_bollo' => true];
-            } else {
-                $pdfItems[] = ['numero_avviso' => $nav, 'pdf_url' => frontoffice_generate_pdf_link($cf, $nav), 'is_bollo' => false];
-            }
+            $pdfItems[] = ['numero_avviso' => $nav, 'pdf_url' => frontoffice_generate_pdf_link($cf, $nav), 'is_bollo' => false];
         }
 
         $retryUrl = $idCart !== ''
@@ -3799,17 +3743,9 @@ $routes = [
                 ],
                 'is_payable' => frontoffice_is_pendenza_payable($state),
                 'is_paid' => frontoffice_is_pendenza_paid($state),
-                'download_url' => ($numeroAvviso !== '' && $idDominio !== '')
-                    ? ($rowIsBollo
-                        ? ('/avviso-bollo?' . http_build_query(array_filter([
-                            'iuv'      => preg_replace('/\D/', '', $numeroAvviso),
-                            'ente'     => $idDominio,
-                            'importo'  => isset($pendenza['importo']) && is_numeric($pendenza['importo']) && (float)$pendenza['importo'] > 0 ? (int)round((float)$pendenza['importo'] * 100) : null,
-                            'causale'  => ($pendenza['causale'] ?? '') !== '' ? mb_substr(trim((string)$pendenza['causale']), 0, 140) : null,
-                            'cf'       => $codiceFiscale,
-                            'scadenza' => ($pendenza['dataScadenza'] ?? '') !== '' ? $pendenza['dataScadenza'] : null,
-                        ]), '', '&', PHP_QUERY_RFC3986))
-                        : frontoffice_generate_pdf_link($codiceFiscale, $numeroAvviso))
+                // Marca da bollo (legacy): avviso non pagabile presso PSP, nessun PDF.
+                'download_url' => ($numeroAvviso !== '' && $idDominio !== '' && !$rowIsBollo)
+                    ? frontoffice_generate_pdf_link($codiceFiscale, $numeroAvviso)
                     : null,
                 'receipt_url' => (frontoffice_is_pendenza_paid($state) && (string)($pendenza['idPendenza'] ?? '') !== '')
                     ? '/pendenze/' . rawurlencode((string)$pendenza['idPendenza']) . '/ricevuta'
@@ -3995,35 +3931,6 @@ $routes = [
             ],
         ];
     },
-
-    '/avviso-bollo' => static function (): array {
-        $iuv      = preg_replace('/\D/', '', trim((string)($_GET['iuv'] ?? '')));
-        $ente     = preg_replace('/[^A-Za-z0-9]/', '', trim((string)($_GET['ente'] ?? '')));
-        $importo  = max(0, (int)($_GET['importo'] ?? 0));
-        $causale  = mb_substr(trim((string)($_GET['causale'] ?? '')), 0, 140);
-        $cfDeb    = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', trim((string)($_GET['cf'] ?? ''))));
-        $scadenza = trim((string)($_GET['scadenza'] ?? ''));
-        if ($scadenza !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $scadenza)) {
-            try { $scadenza = (new \DateTime($scadenza))->format('d/m/Y'); } catch (\Throwable $e) {}
-        }
-        $desc     = array_values(array_filter(array_map(
-            static fn($d) => mb_substr(trim((string)$d), 0, 200),
-            (array)($_GET['desc'] ?? [])
-        ), static fn($d) => $d !== ''));
-        if ($iuv === '' || $ente === '') {
-            http_response_code(400);
-            return [
-                'template' => 'errors/404.html.twig',
-                'context'  => ['requested_path' => '/avviso-bollo'],
-            ];
-        }
-        $qrString   = $importo > 0 ? ('PAGOPA|002|' . $iuv . '|' . $ente . '|' . $importo) : '';
-        $importoEur = $importo > 0 ? number_format($importo / 100, 2, ',', '.') : '—';
-        return [
-            'template' => 'pagamenti/avviso-bollo.html.twig',
-            'context'  => compact('iuv', 'ente', 'importo', 'importoEur', 'causale', 'cfDeb', 'scadenza', 'qrString', 'desc'),
-        ];
-    },
 ];
 
 // Validate CSRF token for POST requests su route reali, escludendo il callback SAML.
@@ -4151,22 +4058,12 @@ if ($method === 'GET' && $normalizedPath === '/link/avviso') {
         ]);
         return;
     }
-    // Marca da bollo: GovPay non genera PDF avviso (ritorna 422).
-    // Redirect al template HTML stampabile /avviso-bollo con dati dalla pendenza.
+    // Marca da bollo (legacy): avviso non pagabile presso PSP (paGetPayment v1 → PAA_SEMANTICA),
+    // nessun avviso stampabile. Si paga solo dal portale.
     if (frontoffice_is_bollo_detail($pendenza)) {
-        $importoCents = (int)round((float)($pendenza['importo'] ?? 0) * 100);
-        $causale      = mb_substr(trim((string)($pendenza['causale'] ?? '')), 0, 140);
-        $scadenza     = trim((string)($pendenza['dataScadenza'] ?? ''));
-        $params       = http_build_query(array_filter([
-            'iuv'      => $iuv,
-            'ente'     => $idDominio,
-            'importo'  => $importoCents > 0 ? $importoCents : null,
-            'causale'  => $causale !== '' ? $causale : null,
-            'cf'       => $cf,
-            'scadenza' => $scadenza !== '' ? $scadenza : null,
-        ]), '', '&', PHP_QUERY_RFC3986);
-        header('Location: /avviso-bollo?' . $params, true, 302);
-        exit;
+        http_response_code(404);
+        echo 'Avviso non disponibile per la marca da bollo: paga dal portale.';
+        return;
     }
 
     $numeroAvviso = (string)(
