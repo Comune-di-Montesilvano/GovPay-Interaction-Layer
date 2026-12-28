@@ -145,7 +145,7 @@ jobs:
       # Un solo harden-runner con l'allowlist della matrice: i pre-step delle action girano
       # anche quando lo step ha un `if:` falso, quindi due step condizionali avviavano due
       # agent nello stesso job (job db appeso fino al timeout dopo il cleanup).
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: ${{ matrix.endpoints }}
