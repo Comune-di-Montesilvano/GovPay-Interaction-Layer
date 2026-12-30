@@ -19,7 +19,7 @@
         "pagopa/checkout-ec-client": "dev-main",
         "pagopa/gpd-client": "dev-main",
         "psr/container": "^2.0",
-        "sentry/sentry": "^4.0",
+        "sentry/sentry": "^5.0",
         "slim/psr7": "^1.6",
         "slim/slim": "^4.13",
         "slim/twig-view": "^3.3",
